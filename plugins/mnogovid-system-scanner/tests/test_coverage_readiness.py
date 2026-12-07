@@ -43,6 +43,28 @@ class CoverageReadinessTests(unittest.TestCase):
             self.assertIn("https://clamav-mirror.ru/ is a user-suggested third-party mirror", text)
             self.assertIn("initialize a baseline on a potentially compromised host", text)
 
+    def test_all_adapters_align_with_groups_package_hints_and_init(self):
+        import json
+        import subprocess
+        import sys
+        import tempfile
+        from test_system_mcp import INIT_PATH
+
+        known_categories = {cat for group in system_mcp.SCAN_GROUPS.values() for cat in group["categories"]}
+        for ident, spec in system_mcp.ADAPTERS.items():
+            self.assertIn(spec["category"], known_categories, f"unmapped category for {ident}")
+            self.assertIn(ident, system_mcp.PACKAGE_HINTS, f"missing PACKAGE_HINTS for {ident}")
+            self.assertIn(system_mcp.adapter_group(ident), system_mcp.SCAN_GROUPS)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            completed = subprocess.run([sys.executable, str(INIT_PATH), tmp, "--json"], capture_output=True, text=True, check=False)
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            out = json.loads(completed.stdout)
+            self.assertEqual(out["adapterCatalogCount"], len(system_mcp.ADAPTERS))
+            self.assertTrue(out["packageHintCoverage"])
+            self.assertEqual(out["scanGroups"], list(system_mcp.SCAN_GROUPS))
+            self.assertIn("missingAdapters", out["installationGuide"])
+
 
 if __name__ == "__main__":
     unittest.main()

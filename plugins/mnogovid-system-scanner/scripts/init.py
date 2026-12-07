@@ -9,7 +9,7 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
-from system_mcp import atomic_write, plan, report_directory
+from system_mcp import ADAPTERS, PACKAGE_HINTS, SCAN_GROUPS, atomic_write, plan, report_directory
 
 PROFILE_NAME = ".mnogovid-system-scanner.json"
 PACKAGE_MANAGER_HINTS = (
@@ -22,13 +22,19 @@ PACKAGE_MANAGER_HINTS = (
 )
 
 
-def installation_guide(missing: list[str]) -> dict[str, object]:
-    return {
+def installation_guide(missing: list[str], plan_guide: dict[str, object] | None = None) -> dict[str, object]:
+    guide: dict[str, object] = {
         "message": "Install missing scanners only through your normal system administration process; this plugin never installs tools.",
         "platform": platform.platform(),
-        "missingExecutables": missing,
+        "missingExecutables": list(dict.fromkeys(missing)),
         "packageManagers": [{"name": name, "executable": executable, "commandTemplate": command} for name, executable, command in PACKAGE_MANAGER_HINTS if shutil.which(executable)],
     }
+    if isinstance(plan_guide, dict):
+        if "missingAdapters" in plan_guide:
+            guide["missingAdapters"] = plan_guide["missingAdapters"]
+        if "note" in plan_guide:
+            guide["note"] = plan_guide["note"]
+    return guide
 
 
 def main() -> int:
@@ -47,8 +53,12 @@ def main() -> int:
         parser.error("--force requires --write")
     root = report_directory(args.report_directory)
     result = plan(root)
-    result["missingExecutables"] = [item["executable"] for item in result["runs"] if not item["available"]]
-    result["installationGuide"] = installation_guide(result["missingExecutables"])
+    plan_guide = result.get("installationGuide") if isinstance(result.get("installationGuide"), dict) else None
+    result["missingExecutables"] = list(dict.fromkeys(item["executable"] for item in result["runs"] if not item["available"]))
+    result["installationGuide"] = installation_guide(result["missingExecutables"], plan_guide)
+    result["adapterCatalogCount"] = len(ADAPTERS)
+    result["scanGroups"] = list(SCAN_GROUPS)
+    result["packageHintCoverage"] = all(ident in PACKAGE_HINTS for ident in ADAPTERS)
     profile_path = root / PROFILE_NAME
     exists = profile_path.exists() or profile_path.is_symlink()
     if exists and profile_path.is_symlink():
