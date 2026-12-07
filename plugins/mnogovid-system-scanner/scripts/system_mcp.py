@@ -597,17 +597,33 @@ SECRET_TOKEN_RE = re.compile(
     r"eyJ[A-Za-z0-9_-]{4,}\.eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{2,}"
     r")(?![A-Za-z0-9_-])"
 )
+COOKIE_HEADER_RE = re.compile(r"(\b(?:set-cookie|cookie)\s*:\s*)[^\r\n]+", re.I)
 SECRET_KV_RE = re.compile(
     r"(\b(?:token|secret|password|api[_-]?key|authorization|set[_-]?cookie|cookie|session_?id|session[_-]?token)\s*[=:]\s*)(?:Bearer\s+)?[^\s,;\"']+",
     re.I,
 )
 BEARER_RE = re.compile(r"(\bBearer\s+)[A-Za-z0-9._~+/=-]+", re.I)
 
+HOST_AI_KEYS = frozenset({
+    "hostAiTriage",
+    "hostVerdict",
+    "verdict",
+    "classification",
+    "confidence",
+    "rationale",
+    "note",
+    "verdictSource",
+    "agentReview",
+    "disagreement",
+    "findingNotes",
+})
+
 UNTRUSTED_EVIDENCE_ENVELOPE = "UNTRUSTED_SCANNER_EVIDENCE"
 UNICODE_TAG_RE = re.compile(r"[\U000e0000-\U000e007f]+")
 BIDI_OVERRIDE_RE = re.compile(r"[\u202a-\u202e\u2066-\u2069]+")
 ZERO_WIDTH_CLUSTER_RE = re.compile(r"[\u200b-\u200d\u2060\ufeff]{2,}")
-SINGLE_ZERO_WIDTH_RE = re.compile(r"[\u200b\u2060\ufeff]")
+SINGLE_ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200d\u2060\ufeff]")
+INVISIBLE_STRIP_RE = re.compile(r"[\U000e0000-\U000e007f\u202a-\u202e\u2066-\u2069\u200b-\u200d\u2060\ufeff]")
 CHAT_TEMPLATE_TOKEN_RE = re.compile(
     r"<\|(im_start|im_end|endoftext|system|user|assistant|eot_id|start_header_id|end_header_id)\|>|\[/?INST\]|<<SYS>>|<</SYS>>",
     re.I,
@@ -676,10 +692,12 @@ def detect_prompt_injection(value: Any) -> dict[str, Any]:
     high_hits = 0
     medium_hits = 0
     for text in _iter_strings(value):
+        stripped = INVISIBLE_STRIP_RE.sub("", text)
+        candidates = (text, stripped) if stripped != text else (text,)
         for name, level, pattern in PROMPT_INJECTION_RULES:
             if name in seen:
                 continue
-            if pattern.search(text):
+            if any(pattern.search(candidate) for candidate in candidates):
                 seen.add(name)
                 signals.append(name)
                 if level == "high":
@@ -693,6 +711,15 @@ def detect_prompt_injection(value: Any) -> dict[str, Any]:
     else:
         risk = "low"
     return {"risk": risk, "signals": signals}
+
+
+def strip_host_ai_keys(value: Any) -> Any:
+    """Strip host-AI triage fields so blind independent reviewers never see prior verdicts."""
+    if isinstance(value, dict):
+        return {k: strip_host_ai_keys(v) for k, v in value.items() if str(k) not in HOST_AI_KEYS}
+    if isinstance(value, list):
+        return [strip_host_ai_keys(item) for item in value]
+    return value
 
 
 def defang_prompt_injection(value: Any) -> Any:
@@ -721,6 +748,7 @@ def redact(value: Any) -> Any:
         if "-----BEGIN" in value:
             return "[REDACTED]"
         text = SECRET_TOKEN_RE.sub("[REDACTED]", value)
+        text = COOKIE_HEADER_RE.sub(r"\1[REDACTED]", text)
         text = SECRET_KV_RE.sub(r"\1[REDACTED]", text)
         text = BEARER_RE.sub(r"\1[REDACTED]", text)
         return scrub_secret_paths(text)
@@ -3461,7 +3489,15 @@ def dispatch(name: str, args: dict[str, Any]) -> dict[str, Any]:
                     raise ValueError('no finalized findings.json report found; supply runId or finalize a run first')
                 exclude_id = str(current_doc.get('reportId') or '')
             prior_doc = latest_prior_findings_doc(root, exclude_report_id=exclude_id, baseline_report_id=baseline_id)
-            return content(redact(compute_host_drift(prior_doc, current_doc)))
+            drift = redact(compute_host_drift(prior_doc, current_doc))
+            injection = detect_prompt_injection(drift)
+            safe_drift = defang_prompt_injection(drift)
+            safe_drift.update({
+                'untrustedEvidenceEnvelope': UNTRUSTED_EVIDENCE_ENVELOPE,
+                'injectionRisk': injection['risk'],
+                'injectionSignals': injection['signals'],
+            })
+            return content(safe_drift)
         if name == "system_remote_prepare":
             if args.get("approveConnection") is not True:
                 raise ValueError("remote connection approval is required before SSH/config inspection")
@@ -3543,7 +3579,19 @@ def dispatch(name: str, args: dict[str, Any]) -> dict[str, Any]:
                 raise ValueError("format must be json or sarif")
             raw = json.loads(read_regular_file(report, MAX_OUTPUT))
             findings = parse_ingested_report(raw, args.get("adapter") if isinstance(args.get("adapter"), str) else None)
-            return content({"sourcePath": str(report), "format": report_format, "reportOnly": True, "findings": redact(findings), "counts": {"findings": len(findings)}})
+            redacted_findings = redact(findings)
+            injection = detect_prompt_injection(redacted_findings)
+            safe_findings = defang_prompt_injection(redacted_findings)
+            return content({
+                "sourcePath": str(report),
+                "format": report_format,
+                "reportOnly": True,
+                "findings": safe_findings,
+                "counts": {"findings": len(safe_findings)},
+                "untrustedEvidenceEnvelope": UNTRUSTED_EVIDENCE_ENVELOPE,
+                "injectionRisk": injection["risk"],
+                "injectionSignals": injection["signals"],
+            })
         if name == "system_start_run":
             root = report_directory(args.get("reportDirectory")); mode = args.get("mode"); consent = args.get("consent")
             if mode not in ("scan", "scan-ai", "scan-agent"):
@@ -3667,6 +3715,7 @@ def dispatch(name: str, args: dict[str, Any]) -> dict[str, Any]:
             else:
                 findings = redact(args.get("findings"))
             if not isinstance(findings, list): raise ValueError("findings must be an array")
+            findings = strip_host_ai_keys(findings)
             offset = args.get("findingOffset", 0)
             if not isinstance(offset, int) or offset < 0 or offset > len(findings):
                 raise ValueError("findingOffset must be a non-negative integer within the supplied finding set")
