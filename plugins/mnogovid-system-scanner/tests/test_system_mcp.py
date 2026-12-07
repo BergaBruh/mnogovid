@@ -775,6 +775,167 @@ class SystemMcpTests(unittest.TestCase):
         doc = system_mcp.build_findings_document(run, '2', {fp: {'verdict': 'needs_validation', 'reportId': '1'}})
         self.assertFalse(any(r.get('suppressedByPrior') for r in doc['findings']))
 
+    @patch.object(system_mcp.shutil, "which", return_value="/usr/bin/trivy")
+    @patch.object(system_mcp.subprocess, "run")
+    def test_large_trivy_json_over_256kb_is_not_truncated(self, mock_run, _which) -> None:
+        padding = "x" * 2048
+        vulns = [
+            {"VulnerabilityID": f"CVE-2026-{i:04d}", "Severity": "HIGH", "PkgName": f"pkg-{i}", "InstalledVersion": "1.0", "FixedVersion": "1.1", "Title": f"issue {i}", "Description": padding}
+            for i in range(180)
+        ]
+        big_json = json.dumps({"Results": [{"Target": "app:latest", "Vulnerabilities": vulns}]})
+        self.assertGreater(len(big_json), system_mcp.MAX_OUTPUT)
+        mock_run.return_value = subprocess.CompletedProcess([], 0, big_json, "")
+        result = system_mcp.run_one(Path(self.root), {"adapter": "trivy-image", "imageRef": "app:latest"}, False)
+        self.assertEqual(result["resultStatus"], "complete")
+        self.assertEqual(result["counts"]["findings"], 180)
+        self.assertFalse(result.get("outputTruncated", False))
+
+    @patch.object(system_mcp.shutil, "which", return_value="/usr/bin/trivy")
+    @patch.object(system_mcp.subprocess, "run")
+    def test_invalid_image_json_marks_incomplete_not_complete(self, mock_run, _which) -> None:
+        mock_run.return_value = subprocess.CompletedProcess([], 0, '{"Results": [truncated', "")
+        result = system_mcp.run_one(Path(self.root), {"adapter": "trivy-image", "imageRef": "app:latest"}, False)
+        self.assertEqual(result["resultStatus"], "incomplete")
+        self.assertEqual(result["counts"]["findings"], 0)
+
+    def test_osquery_json_parsing_clean_findings_and_invalid(self) -> None:
+        clean_findings, clean_obs = system_mcp.normalize_output("osquery", "[]\n")
+        self.assertEqual(clean_findings, [])
+        self.assertTrue(clean_obs)
+        proc_json = json.dumps([{"pid": "4242", "name": "evil", "path": "/tmp/evil (deleted)", "uid": "0"}])
+        findings, obs = system_mcp.normalize_output("osquery", proc_json)
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["severity"], "high")
+        self.assertIn("4242", findings[0]["title"])
+        self.assertEqual(findings[0]["location"], "/tmp/evil (deleted)")
+        bad = system_mcp.completed_result({"adapter": "osquery"}, {}, "osquery", 0, "not-json", "")
+        self.assertEqual(bad["resultStatus"], "incomplete")
+
+    def test_nginx_config_reads_stderr_for_success_and_errors(self) -> None:
+        ok = system_mcp.completed_result(
+            {"adapter": "nginx-config"}, {}, "nginx-config", 0, "",
+            "nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\nnginx: configuration file /etc/nginx/nginx.conf test is successful\n",
+        )
+        self.assertEqual(ok["resultStatus"], "complete")
+        self.assertEqual(ok["findings"], [])
+        self.assertIn("Nginx configuration syntax check completed successfully", ok["observations"])
+        err = system_mcp.completed_result(
+            {"adapter": "nginx-config"}, {}, "nginx-config", 1, "",
+            'nginx: [emerg] unknown directive "bad" in /etc/nginx/nginx.conf:10\nnginx: configuration file /etc/nginx/nginx.conf test failed\n',
+        )
+        self.assertEqual(err["resultStatus"], "complete")
+        self.assertGreaterEqual(len(err["findings"]), 1)
+        self.assertIn("unknown directive", err["findings"][0]["title"])
+
+    def test_docker_security_options_reports_names_and_flags_empty(self) -> None:
+        findings, obs = system_mcp.normalize_docker_security_options('["name=apparmor","name=seccomp,profile=builtin"]')
+        self.assertEqual(findings, [])
+        self.assertIn("name=apparmor", obs[0])
+        self.assertIn("seccomp", obs[0])
+        empty_findings, empty_obs = system_mcp.normalize_docker_security_options("[]")
+        self.assertEqual(len(empty_findings), 1)
+        self.assertEqual(empty_findings[0]["severity"], "medium")
+        self.assertIn("0 configured security options", empty_obs[0])
+
+    def test_database_probes_detect_unauth_and_enforced_auth(self) -> None:
+        redis_open = system_mcp.completed_result(
+            {"adapter": "redis-info"}, {"serviceProbe": True, "sensitiveOutput": True}, "redis-info", 0,
+            "# Server\nredis_version:7.2.4\nredis_mode:standalone\ntcp_port:6379\n", "",
+        )
+        self.assertEqual(redis_open["resultStatus"], "complete")
+        self.assertEqual(len(redis_open["findings"]), 1)
+        self.assertEqual(redis_open["findings"][0]["severity"], "high")
+        self.assertIn("redis_version=7.2.4", redis_open["observations"][0])
+
+        redis_auth = system_mcp.completed_result(
+            {"adapter": "redis-info"}, {"serviceProbe": True, "sensitiveOutput": True}, "redis-info", 1,
+            "NOAUTH Authentication required.\n", "",
+        )
+        self.assertEqual(redis_auth["resultStatus"], "complete")
+        self.assertEqual(redis_auth["findings"], [])
+        self.assertIn("requires authentication", redis_auth["observations"][0])
+
+        mongo_open = system_mcp.completed_result(
+            {"adapter": "mongodb-status"}, {"serviceProbe": True, "sensitiveOutput": True}, "mongodb-status", 0,
+            json.dumps({"uptime": 100, "connections": {"current": 2}}), "",
+        )
+        self.assertEqual(mongo_open["resultStatus"], "complete")
+        self.assertEqual(len(mongo_open["findings"]), 2)
+
+        mysql_denied = system_mcp.completed_result(
+            {"adapter": "mysql-status"}, {"serviceProbe": True, "sensitiveOutput": True}, "mysql-status", 1,
+            "", "mysqladmin: connect to server at 'localhost' failed\nerror: 'Access denied for user'",
+        )
+        self.assertEqual(mysql_denied["resultStatus"], "complete")
+        self.assertEqual(mysql_denied["findings"], [])
+
+    def test_lynis_and_debsecan_preserve_details(self) -> None:
+        lynis_out = (
+            "Warnings (1):\n"
+            "----------------------------\n"
+            "  ! Found one or more vulnerable packages. [PKGS-7392]\n"
+            "Suggestions (2):\n"
+            "----------------------------\n"
+            "  * Install a PAM module for password strength testing [AUTH-9262]\n"
+            "  * Harden SSH configuration [SSH-7408]\n"
+        )
+        findings, _ = system_mcp.normalize_output("lynis", lynis_out)
+        self.assertEqual(len(findings), 3)
+        self.assertEqual(findings[0]["ruleId"], "PKGS-7392")
+        self.assertEqual(findings[0]["severity"], "high")
+        self.assertEqual(findings[1]["ruleId"], "AUTH-9262")
+        self.assertEqual(findings[2]["ruleId"], "SSH-7408")
+
+        debsecan_out = (
+            "CVE-2026-9999 (remotely exploitable, high urgency)\n"
+            "  Buffer overflow in TLS parser\n"
+            "  installed: openssl 3.0.11-1~deb12u2\n"
+            "    (fixed in 3.0.11-1~deb12u3)\n"
+        )
+        deb_findings, _ = system_mcp.normalize_output("debsecan", debsecan_out)
+        self.assertEqual(len(deb_findings), 1)
+        self.assertEqual(deb_findings[0]["ruleId"], "CVE-2026-9999")
+        self.assertEqual(deb_findings[0]["severity"], "high")
+        self.assertEqual(deb_findings[0]["library"], "openssl")
+        self.assertEqual(deb_findings[0]["installedVersion"], "3.0.11-1~deb12u2")
+        self.assertEqual(deb_findings[0]["fixedVersion"], "3.0.11-1~deb12u3")
+
+    def test_redact_preserves_journal_context_while_scrubbing_secrets(self) -> None:
+        pam_line = "2026-12-07T10:00:00Z host sshd[123]: pam_unix(sshd:session): session opened for user root"
+        self.assertEqual(system_mcp.redact(pam_line), pam_line)
+        auth_fail = "sshd: Failed password for invalid user admin from 10.0.0.5"
+        self.assertEqual(system_mcp.redact(auth_fail), auth_fail)
+        kv_secret = "config error: password=SuperSecret123 on line 4"
+        redacted_kv = system_mcp.redact(kv_secret)
+        self.assertNotIn("SuperSecret123", redacted_kv)
+        self.assertIn("config error:", redacted_kv)
+        self.assertIn("on line 4", redacted_kv)
+        bearer = "Header Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig rejected"
+        redacted_bearer = system_mcp.redact(bearer)
+        self.assertNotIn("eyJhbGciOiJIUzI1NiJ9", redacted_bearer)
+        self.assertIn("rejected", redacted_bearer)
+        self.assertEqual(system_mcp.redact("-----BEGIN OPENSSH PRIVATE KEY-----\nabc"), "[REDACTED]")
+
+    def test_scan_agent_zero_findings_finalizes_without_deadlock(self) -> None:
+        started = payload(system_mcp.call("system_start_run", {"reportDirectory": self.root, "mode": "scan-agent", "consent": {"aiTriage": True, "agentReview": True}}))
+        run_id = started["runId"]
+        empty_review = system_mcp.call("system_record_run", {"reportDirectory": self.root, "runId": run_id, "kind": "agent_review", "entry": {"findingNotes": []}})
+        self.assertFalse(empty_review["isError"])
+        final = payload(system_mcp.call("system_finalize_run", {"reportDirectory": self.root, "runId": run_id}))
+        self.assertTrue(final["finalized"])
+
+    def test_remote_finalize_mirrors_findings_json_and_prior_runs_allowlisted(self) -> None:
+        findings_doc = json.dumps({"schemaVersion": 1, "reportId": "456", "findings": []}) + "\n"
+        response = {"result": {"isError": False, "content": [{"type": "text", "text": json.dumps({"reportId": "456", "path": "/remote/result.md", "findingsPath": "/remote/findings.json", "reportText": "# remote report\n", "findingsText": findings_doc})}]}}
+        mirrored = system_mcp.mirror_remote_report(response, self.root)
+        payload_value = json.loads(mirrored["content"][0]["text"])
+        self.assertTrue(payload_value["storedLocally"])
+        self.assertEqual(Path(payload_value["findingsPath"]).read_text(encoding="utf-8"), findings_doc)
+        self.assertEqual(payload_value["remoteFindingsPath"], "/remote/findings.json")
+        remote_tool = next(t for t in system_mcp.TOOLS if t["name"] == "system_remote_call")
+        self.assertIn("system_prior_runs", remote_tool["inputSchema"]["properties"]["operation"]["enum"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -10,7 +10,10 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import fcntl
+try:
+    import fcntl
+except ImportError:
+    fcntl = None  # type: ignore[assignment]
 import ipaddress
 import json
 import os
@@ -32,6 +35,8 @@ from typing import Any
 
 MAX_OUTPUT = 256 * 1024
 MAX_REPORT = 16 * 1024 * 1024
+MAX_JSON_OUTPUT = MAX_REPORT
+JSON_OUTPUT_ADAPTERS = {"trivy-image", "grype-image", "docker-inspect", "docker-security-options", "osquery", "mongodb-status"}
 RUNS: dict[str, dict[str, Any]] = {}
 JOBS: dict[str, dict[str, Any]] = {}
 REMOTE_DEPLOYMENTS: dict[str, dict[str, Any]] = {}
@@ -40,7 +45,7 @@ DEMO_FLAG = "demo"
 REMOTE_RUNNER_DIR = "~/.local/share/mnogovid-system-scanner"
 REMOTE_RUNNER_SCRIPT = REMOTE_RUNNER_DIR + "/system_mcp.py"
 REMOTE_RUNNER_VERSION = REMOTE_RUNNER_DIR + "/version"
-REMOTE_RUNNER_RELEASE = "2.1.10"
+REMOTE_RUNNER_RELEASE = "2.2.0"
 REMOTE_TIMEOUT = 3600
 TRUSTED_BIN_DIRS = ("/usr/sbin", "/usr/bin", "/sbin", "/bin", "/usr/local/sbin", "/usr/local/bin")
 SCAN_GROUPS = {
@@ -193,7 +198,7 @@ TOOLS.append({'name': 'system_prior_runs', 'description': 'Read the latest verdi
 TOOLS.append({'name': 'system_read_run', 'description': 'Read saved scanner results and diagnostics by lifecycle ID, without shell commands or transcript parsing. Does not execute scanners.', 'inputSchema': {'type': 'object', 'properties': {'reportDirectory': {'type': 'string'}, 'runId': {'type': 'string'}, 'scannerOffset': {'type': 'integer', 'minimum': 0}}, 'required': ['reportDirectory', 'runId'], 'additionalProperties': False}})
 for tool in TOOLS:
     if tool['name'] == 'system_remote_call':
-        tool['inputSchema']['properties']['operation']['enum'].append('system_read_run')
+        tool['inputSchema']['properties']['operation']['enum'].extend(['system_read_run', 'system_prior_runs'])
     if tool['name'] == 'system_ai_triage_payload':
         tool['inputSchema']['properties'].update({'reportDirectory': {'type': 'string'}, 'runId': {'type': 'string'}})
         tool['inputSchema'].pop('required', None)
@@ -210,6 +215,14 @@ for tool in TOOLS:
         tool['description'] += ' Uses bounded waiting (5 seconds by default, maximum 10); repeat with the same jobId while running.'
 
 
+def _is_posix_private(info: os.stat_result, mask: int = 0o022) -> bool:
+    """Verify POSIX owner and permission bits where supported (Linux/Unix)."""
+    geteuid = getattr(os, "geteuid", None)
+    if geteuid is None:
+        return True
+    return info.st_uid == geteuid() and not (info.st_mode & mask)
+
+
 def report_directory(value: Any) -> Path:
     if not isinstance(value, str) or not value:
         raise ValueError("reportDirectory must be a non-empty directory path")
@@ -220,7 +233,7 @@ def report_directory(value: Any) -> Path:
     info = os.lstat(path)
     if not stat.S_ISDIR(info.st_mode):
         raise ValueError(f"reportDirectory is not a directory: {path}")
-    if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+    if not _is_posix_private(info):
         raise ValueError("reportDirectory must be owned by this user and not group/world writable")
     return path
 
@@ -234,7 +247,7 @@ def ensure_private_directory(path: Path) -> None:
         info = os.lstat(path)
     if not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
         raise ValueError(f"refusing non-directory or symlink report component: {path.name}")
-    if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+    if not _is_posix_private(info):
         raise ValueError(f"report component must be private and owned by this user: {path.name}")
     os.chmod(path, 0o700)
 
@@ -312,7 +325,7 @@ def private_input_report(root: Path, value: Any) -> Path:
             raise ValueError("report must be a regular file")
         if not final and not stat.S_ISDIR(info.st_mode):
             raise ValueError("report path contains a non-directory component")
-        if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+        if not _is_posix_private(info):
             raise ValueError("report and its path components must be private and owned by this user")
     return current
 
@@ -413,7 +426,7 @@ def profile_flag(root: Path) -> str | None:
     info = os.lstat(profile_path)
     if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
         raise ValueError("refusing non-regular or symlinked system-scanner profile")
-    if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+    if not _is_posix_private(info):
         raise ValueError("system-scanner profile must be private and owned by this user")
     try:
         saved = json.loads(read_regular_file(profile_path, MAX_OUTPUT))
@@ -445,7 +458,7 @@ def bootstrap(root: Path, create_profile: bool, requested_flag: Any = None) -> d
         info = os.lstat(profile_path)
         if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
             raise ValueError("refusing non-regular or symlinked system-scanner profile")
-        if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+        if not _is_posix_private(info):
             raise ValueError("system-scanner profile must be private and owned by this user")
         try:
             saved = json.loads(read_regular_file(profile_path, MAX_OUTPUT))
@@ -477,15 +490,26 @@ def scrub_secret_paths(text: str) -> str:
 def is_secret_path(text: Any) -> bool:
     return isinstance(text, str) and SECRET_PATH_RE.search(text) is not None
 
+SECRET_TOKEN_RE = re.compile(r"\b(?:ghp_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|sk-[A-Za-z0-9_-]{8,}|AKIA[0-9A-Z]{16})\b")
+SECRET_KV_RE = re.compile(
+    r"(\b(?:token|secret|password|api[_-]?key|authorization|cookie|session_?id|session[_-]?token)\s*[=:]\s*)(?:Bearer\s+)?[^\s,;\"']+",
+    re.I,
+)
+BEARER_RE = re.compile(r"(\bBearer\s+)[A-Za-z0-9._~+/=-]+", re.I)
+
+
 def redact(value: Any) -> Any:
     if isinstance(value, dict):
         return {str(k): redact("[REDACTED]" if re.search(r"(token|secret|password|api.?key|private.?key)", str(k), re.I) else v) for k, v in value.items()}
     if isinstance(value, list):
         return [redact(item) for item in value]
-    if isinstance(value, str) and re.search(r"(ghp_|sk-|AKIA|-----BEGIN|(?:token|secret|password|api[_-]?key|authorization|bearer|cookie|session)\s*[=:])", value, re.I):
-        return "[REDACTED]"
     if isinstance(value, str):
-        return scrub_secret_paths(value)
+        if "-----BEGIN" in value:
+            return "[REDACTED]"
+        text = SECRET_TOKEN_RE.sub("[REDACTED]", value)
+        text = SECRET_KV_RE.sub(r"\1[REDACTED]", text)
+        text = BEARER_RE.sub(r"\1[REDACTED]", text)
+        return scrub_secret_paths(text)
     return value
 
 
@@ -603,7 +627,11 @@ def normalize_entry(kind: str, entry: dict[str, Any], finding_count: int) -> dic
         return result
     notes = entry.get("findingNotes")
     offset = entry.get("findingOffset", 0)
-    if not isinstance(notes, list) or not notes or not isinstance(offset, int) or offset < 0:
+    if not isinstance(notes, list) or not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
+        raise ValueError("triage entry requires a findingNotes list and non-negative findingOffset")
+    if not notes:
+        if finding_count == 0 and offset == 0:
+            return {"findingNotes": [], "findingOffset": 0}
         raise ValueError("triage entry requires a non-empty findingNotes list and non-negative findingOffset")
     normalized = []
     for expected, note in enumerate(notes):
@@ -665,23 +693,165 @@ def trusted_executable(name: str) -> str | None:
     return None
 
 
+def normalize_osquery(output: str) -> tuple[list[dict[str, Any]], list[str]]:
+    text = output.strip()
+    if not text:
+        return [], ["osquery returned empty output"]
+    try:
+        rows = json.loads(text)
+    except json.JSONDecodeError:
+        return [], ["osquery did not return valid JSON; raw output could not be parsed."]
+    if not isinstance(rows, list):
+        return [], ["osquery did not return a JSON array; raw output could not be parsed."]
+    if not rows:
+        return [], ["osquery returned 0 unlinked or empty-path processes"]
+    findings: list[dict[str, Any]] = []
+    for row in rows[:200]:
+        if not isinstance(row, dict):
+            continue
+        pid = row.get("pid", "?")
+        name = row.get("name") or "unknown"
+        uid = row.get("uid", "?")
+        path = str(row.get("path") or "")
+        findings.append({
+            "adapter": "osquery",
+            "severity": "high",
+            "title": f"Process running without on-disk binary: pid={pid} name={name} uid={uid}",
+            "location": path,
+        })
+    return findings, []
+
+
+def normalize_lynis(output: str) -> tuple[list[dict[str, Any]], list[str]]:
+    cleaned = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', output)
+    lines = [line.strip() for line in cleaned.splitlines() if line.strip()]
+    findings: list[dict[str, Any]] = []
+    observations: list[str] = []
+    seen_titles: set[str] = set()
+    section: str | None = None
+
+    def add_finding(severity: str, title: str, rule_id: str = "") -> None:
+        key = f"{rule_id}:{title}".lower()
+        if key in seen_titles or len(findings) >= 200:
+            return
+        seen_titles.add(key)
+        item: dict[str, Any] = {"adapter": "lynis", "severity": severity, "title": title[:500]}
+        if rule_id:
+            item["ruleId"] = rule_id
+        findings.append(item)
+
+    for line in lines:
+        if re.match(r"^Warnings\s*\(\d+\)\s*:?$", line, re.I):
+            section = "warnings"
+            continue
+        if re.match(r"^Suggestions\s*\(\d+\)\s*:?$", line, re.I):
+            section = "suggestions"
+            continue
+        if re.match(r"^={3,}$|^-{3,}$", line):
+            continue
+        if re.match(r"^(?:Lynis security scan details|Follow-up|Scan details|Hardening index)\b", line, re.I):
+            section = None
+        if section == "warnings" and line.startswith("!"):
+            body = line.lstrip("! ").strip()
+            rule_match = re.search(r"\[([A-Z]{2,}-\d+)\]\s*$", body)
+            rule_id = rule_match.group(1) if rule_match else ""
+            add_finding("high", body, rule_id)
+            continue
+        if section == "suggestions" and line.startswith("*"):
+            body = line.lstrip("* ").strip()
+            rule_match = re.search(r"\[([A-Z]{2,}-\d+)\]\s*$", body)
+            rule_id = rule_match.group(1) if rule_match else ""
+            add_finding("review", body, rule_id)
+            continue
+        if re.search(r"\b(WARNING|SUGGESTION)\b", line, re.I):
+            rule_match = re.search(r"\[([A-Z]{2,}-\d+)\]", line)
+            rule_id = rule_match.group(1) if rule_match else ""
+            sev = "high" if re.search(r"\bWARNING\b", line, re.I) else "review"
+            add_finding(sev, line, rule_id)
+        elif len(observations) < 200:
+            observations.append(line[:500])
+    return findings, observations
+
+
+def normalize_debsecan(output: str) -> tuple[list[dict[str, Any]], list[str]]:
+    cleaned = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', output)
+    raw_lines = [line.rstrip() for line in cleaned.splitlines() if line.strip()]
+    findings: list[dict[str, Any]] = []
+    observations: list[str] = []
+    current: dict[str, Any] | None = None
+    header_re = re.compile(r"^((?:CVE|DSA|USN)-[A-Za-z0-9-]+)\b(.*)$", re.I)
+
+    def flush() -> None:
+        nonlocal current
+        if current is not None and len(findings) < 200:
+            findings.append(current)
+        current = None
+
+    for raw in raw_lines:
+        stripped = raw.strip()
+        match = header_re.match(stripped)
+        if match and not raw.startswith((" ", "\t")):
+            flush()
+            rule_id = match.group(1).upper()
+            rest = match.group(2).strip()
+            sev = "review"
+            low_rest = rest.lower()
+            if "high urgency" in low_rest:
+                sev = "high"
+            elif "medium urgency" in low_rest:
+                sev = "medium"
+            elif "low urgency" in low_rest:
+                sev = "low"
+            current = {
+                "adapter": "debsecan",
+                "ruleId": rule_id,
+                "severity": sev,
+                "title": stripped[:500],
+            }
+            # One-line debsecan format: "CVE-2024-1234 pkgname (remotely exploitable, ...)"
+            pkg_match = re.match(r"^([a-z0-9][a-z0-9+.-]+)\b", rest)
+            if pkg_match and not rest.startswith("("):
+                current["library"] = pkg_match.group(1)
+            continue
+        if current is not None:
+            inst_match = re.match(r"^installed:\s*(\S+)(?:\s+(\S+))?", stripped, re.I)
+            if inst_match:
+                current["library"] = inst_match.group(1)
+                if inst_match.group(2):
+                    current["installedVersion"] = inst_match.group(2)
+                continue
+            fix_match = re.search(r"\bfixed in\s+([^\s)]+)", stripped, re.I)
+            if fix_match:
+                current["fixedVersion"] = fix_match.group(1)
+                continue
+            if len(current["title"]) < 350 and not stripped.startswith("("):
+                current["title"] = f"{current['title']} — {stripped}"[:500]
+        elif len(observations) < 200:
+            observations.append(stripped[:500])
+    flush()
+    return findings, observations
+
+
 def normalize_output(adapter: str, output: str) -> tuple[list[dict[str, Any]], list[str]]:
     """Keep inventory separate from a security finding.
 
     A listening socket or enabled unit is evidence to review, not proof of a
     compromise.  Only adapter-specific warning signatures become findings.
     """
+    if adapter == "osquery":
+        return normalize_osquery(output)
+    if adapter == "lynis":
+        return normalize_lynis(output)
+    if adapter == "debsecan":
+        return normalize_debsecan(output)
     output = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', output)
     lines = [line.strip() for line in output.splitlines() if line.strip()]
     patterns: dict[str, re.Pattern[str]] = {
-        "lynis": re.compile(r"\b(WARNING|SUGGESTION)\b", re.I),
         "clamav": re.compile(r"\bFOUND$", re.I),
         "rkhunter": re.compile(r"\b(Warning|Rootkit|Suspicious)\b", re.I),
         "chkrootkit": re.compile(r"\b(INFECTED|Vulnerable|Warning)\b", re.I),
         "aide": re.compile(r"^(?:added|removed|changed)\b|\b(?:Added|Removed|Changed)\b"),
-        "debsecan": re.compile(r"\b(?:CVE|DSA|USN)-", re.I),
         "rpm-verify": re.compile(r"^[.A-Z?]{8,9}\s"),
-        "osquery": re.compile(r".+"),
         "nmap-local": re.compile(r"\bopen\b", re.I),
         "debsums": re.compile(r"^/"),
         "journal-warnings": re.compile(r".+"),
@@ -730,20 +900,91 @@ def normalize_docker_security_options(output: str) -> tuple[list[dict[str, Any]]
     except json.JSONDecodeError:
         return [], ["Docker security-option query did not return JSON; raw output was withheld."]
     if not isinstance(options, list):
-        return [], ["Docker daemon returned a security-option response"]
-    return [], [f"Docker daemon reports {len(options)} configured security options"]
+        return [], ["Docker daemon returned a non-list security-option response; raw output was withheld."]
+    safe_options = [bounded_text(item, 120) for item in options if isinstance(item, str) and item.strip()]
+    joined_lower = " ".join(safe_options).lower()
+    findings: list[dict[str, Any]] = []
+    observations: list[str] = [
+        f"Docker daemon reports {len(safe_options)} configured security options"
+        + (f": {', '.join(safe_options[:20])}" if safe_options else "")
+    ]
+    if not safe_options:
+        findings.append({"adapter": "docker-security-options", "severity": "medium", "title": "Docker daemon reports no configured security options (seccomp/AppArmor/SELinux/userns)"})
+    elif not any(token in joined_lower for token in ("seccomp", "apparmor", "selinux", "rootless", "userns")):
+        findings.append({"adapter": "docker-security-options", "severity": "review", "title": "Docker daemon security options do not include seccomp, AppArmor, SELinux, userns, or rootless mode"})
+    return findings, observations
 
 
-def normalize_service_probe(adapter: str, output: str) -> tuple[list[dict[str, Any]], list[str]]:
-    text = output.lower()
-    if adapter == "postgres-status" and ("rejecting" in text or "no response" in text):
-        return [{"adapter": adapter, "severity": "review", "title": "PostgreSQL is not accepting the local readiness probe"}], []
-    if adapter == "nginx-config" and "test is successful" in text:
-        return [], ["Nginx configuration syntax check completed successfully"]
-    if adapter == "clickhouse-version" and output.strip():
-        return [], ["ClickHouse local client returned a server version"]
-    if adapter in {"mysql-status", "redis-info", "mongodb-status", "postgres-status"} and output.strip():
-        return [], [f"{adapter} returned a local read-only status response"]
+def normalize_service_probe(adapter: str, output: str, error: str = "") -> tuple[list[dict[str, Any]], list[str]]:
+    combined = "\n".join(part for part in (output, error) if part).strip()
+    text = combined.lower()
+    if adapter == "nginx-config":
+        findings: list[dict[str, Any]] = []
+        observations: list[str] = []
+        for line in combined.splitlines():
+            stripped = line.strip()
+            if not stripped:
+                continue
+            low = stripped.lower()
+            if "test is successful" in low:
+                observations.append("Nginx configuration syntax check completed successfully")
+            elif any(level in low for level in ("[emerg]", "[alert]", "[crit]", "[error]", "test failed")):
+                findings.append({"adapter": adapter, "severity": "high", "title": bounded_text(stripped, 300)})
+            elif "[warn]" in low:
+                findings.append({"adapter": adapter, "severity": "review", "title": bounded_text(stripped, 300)})
+        return findings[:200], observations[:200]
+    if adapter == "postgres-status":
+        if "rejecting" in text or "no response" in text:
+            return [{"adapter": adapter, "severity": "review", "title": "PostgreSQL is not accepting the local readiness probe"}], []
+        if "accepting connections" in text or output.strip():
+            return [], ["PostgreSQL is accepting local connections"]
+        return [], []
+    if adapter == "redis-info":
+        if "noauth" in text or "authentication required" in text or "wrongpass" in text:
+            return [], ["Redis requires authentication (unauthenticated local INFO probe rejected)"]
+        if "redis_version:" in text:
+            meta = []
+            for line in output.splitlines():
+                key, sep, val = line.strip().partition(":")
+                if sep and key in {"redis_version", "redis_mode", "tcp_port", "os"}:
+                    meta.append(f"{key}={val.strip()}")
+            findings = [{"adapter": adapter, "severity": "high", "title": "Redis accepted an unauthenticated local INFO server query"}]
+            observations = [f"Redis metadata: {', '.join(meta)}"] if meta else ["Redis returned INFO server without authentication"]
+            return findings, observations
+        return [], [f"{adapter} returned a local read-only status response"] if output.strip() else []
+    if adapter == "mongodb-status":
+        if any(marker in text for marker in ("authenticationfailed", "unauthorized", "requires authentication", "command serverstatus requires authentication")):
+            return [], ["MongoDB requires authentication (unauthenticated local serverStatus probe rejected)"]
+        if output.strip():
+            try:
+                status_doc = json.loads(output.strip())
+            except json.JSONDecodeError:
+                return [], ["MongoDB probe returned non-JSON output; raw output was withheld."]
+            if isinstance(status_doc, dict):
+                findings = [{"adapter": adapter, "severity": "high", "title": "MongoDB accepted an unauthenticated local serverStatus query"}]
+                observations = []
+                transport = status_doc.get("transportSecurity")
+                if not transport:
+                    findings.append({"adapter": adapter, "severity": "review", "title": "MongoDB serverStatus reports no transportSecurity (TLS) details"})
+                else:
+                    observations.append("MongoDB serverStatus includes transportSecurity metadata")
+                if status_doc.get("security"):
+                    observations.append("MongoDB serverStatus includes security metadata")
+                return findings, observations
+        return [], []
+    if adapter == "mysql-status":
+        if "access denied" in text:
+            return [], ["MySQL/MariaDB rejected unauthenticated local socket status probe (Access denied)"]
+        if "uptime:" in text:
+            return [{"adapter": adapter, "severity": "review", "title": "MySQL/MariaDB accepted a local socket status query without explicit credentials (verify unix_socket or anonymous access)"}], ["MySQL/MariaDB local socket status returned uptime metadata"]
+        return [], [f"{adapter} returned a local read-only status response"] if output.strip() else []
+    if adapter == "clickhouse-version":
+        if "authentication failed" in text or "password is incorrect" in text:
+            return [], ["ClickHouse requires authentication (unauthenticated local query rejected)"]
+        if output.strip():
+            version = bounded_text(output.strip().splitlines()[0], 80)
+            return [{"adapter": adapter, "severity": "review", "title": "ClickHouse accepted an unauthenticated local version query"}], [f"ClickHouse server version: {version}"]
+        return [], []
     return [], []
 
 
@@ -927,16 +1168,30 @@ def completed_result(base: dict[str, Any], spec: dict[str, Any], ident: str, ret
     elif ident in {"trivy-image", "grype-image", "dockle-image"}:
         findings, observations = normalize_image_scan(ident, output)
     elif spec.get("serviceProbe") or ident == "nginx-config":
-        findings, observations = normalize_service_probe(ident, output)
+        findings, observations = normalize_service_probe(ident, output, error)
     else:
         findings, observations = normalize_output(ident, output)
-    status = "complete" if return_code == 0 or return_code == 1 and findings else "incomplete" if return_code == 1 else "failed"
+    auth_enforced = ident in {"redis-info", "mongodb-status", "mysql-status", "clickhouse-version"} and any(
+        "requires authentication" in obs.lower() or "rejected unauthenticated" in obs.lower() for obs in observations
+    )
+    status = "complete" if return_code == 0 or (return_code == 1 and (findings or auth_enforced)) else "incomplete" if return_code == 1 else "failed"
     if ident == 'debsums':
         status = 'complete' if return_code in (0, 2) else 'failed'
     elif ident == 'aide':
         status = 'complete' if 0 <= return_code <= 7 else 'failed'
     elif ident == 'clamav':
         status = 'complete' if return_code in (0, 1) else 'failed'
+    parse_failed = any(
+        "did not return parseable json" in obs.lower()
+        or "did not return valid json" in obs.lower()
+        or "did not return a json array" in obs.lower()
+        or "did not return json" in obs.lower()
+        or "returned non-json output" in obs.lower()
+        or "non-list security-option response" in obs.lower()
+        for obs in observations
+    )
+    if parse_failed and status == "complete":
+        status = "incomplete"
     if not findings and ((ident == 'debsums' and return_code == 2) or (ident == 'aide' and 1 <= return_code <= 7) or (ident == 'clamav' and return_code == 1)):
         findings.append({'adapter': ident, 'severity': 'review', 'title': f'Scanner exit code {return_code} reports findings; details could not be parsed'})
         status = 'incomplete'
@@ -958,9 +1213,16 @@ def run_one(root: Path, args: dict[str, Any], virtual: bool) -> dict[str, Any]:
     if spec.get("requiresRoot") and trusted_executable("sudo") is None:
         raise ValueError("root-required adapter needs a trusted sudo binary")
     completed = subprocess.run(argv, cwd=root, capture_output=True, text=True, timeout=spec["timeout"], check=False)
-    output = (completed.stdout or "")[:MAX_OUTPUT]
-    error = (completed.stderr or "")[:MAX_OUTPUT]
-    return completed_result(base, result_spec, ident, completed.returncode, output, error)
+    stdout_limit = MAX_JSON_OUTPUT if ident in JSON_OUTPUT_ADAPTERS else MAX_OUTPUT
+    raw_output = completed.stdout or ""
+    raw_error = completed.stderr or ""
+    truncated = len(raw_output) > stdout_limit or len(raw_error) > MAX_OUTPUT
+    output = raw_output[:stdout_limit]
+    error = raw_error[:MAX_OUTPUT]
+    result = completed_result(base, result_spec, ident, completed.returncode, output, error)
+    if truncated:
+        result.update({"outputTruncated": True, "partial": True, "resultStatus": "incomplete"})
+    return result
 
 
 def start_job(root: Path, args: dict[str, Any]) -> dict[str, Any]:
@@ -1023,11 +1285,12 @@ def poll_job(root: Path, job_id: Any) -> dict[str, Any]:
             pass
         return {"jobId": job_id, "execution": "running", "resultStatus": "running", "processStarted": True, "pollAfterSeconds": 5}
     result_meta = json.loads(read_regular_file(result_path, MAX_OUTPUT))
-    output = read_job_output(Path(job["stdoutPath"]))
-    error = read_job_output(Path(job["stderrPath"]))
+    stdout_limit = MAX_JSON_OUTPUT if job["adapter"] in JSON_OUTPUT_ADAPTERS else MAX_OUTPUT
+    output = read_job_output(Path(job["stdoutPath"]), stdout_limit)
+    error = read_job_output(Path(job["stderrPath"]), MAX_OUTPUT)
     result = completed_result(job["base"], job["spec"], job["adapter"], int(result_meta.get("exitCode", 125)), output, error)
     result["jobId"] = job_id
-    if any(Path(job[key]).stat().st_size > MAX_OUTPUT for key in ('stdoutPath', 'stderrPath')):
+    if Path(job["stdoutPath"]).stat().st_size > stdout_limit or Path(job["stderrPath"]).stat().st_size > MAX_OUTPUT:
         result.update({'outputTruncated': True, 'partial': True, 'resultStatus': 'incomplete'})
     if result_meta.get('timedOut') or (job['adapter'] == 'clamav' and result['exitCode'] in (124, 137)):
         result.update({'timedOut': True, 'partial': True, 'resultStatus': 'incomplete'})
@@ -1045,14 +1308,14 @@ def poll_job(root: Path, job_id: Any) -> dict[str, Any]:
     return result
 
 
-def read_job_output(path: Path) -> str:
+def read_job_output(path: Path, limit: int = MAX_OUTPUT) -> str:
     info = os.lstat(path)
     if not stat.S_ISREG(info.st_mode):
         raise ValueError('job output must be a regular file')
     fd = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0))
     with os.fdopen(fd, 'rb') as handle:
-        data = handle.read(MAX_OUTPUT + 1)
-    return data[:MAX_OUTPUT].decode('utf-8', errors='replace') + ('\n[output truncated]' if len(data) > MAX_OUTPUT else '')
+        data = handle.read(limit + 1)
+    return data[:limit].decode('utf-8', errors='replace') + ('\n[output truncated]' if len(data) > limit else '')
 
 
 def wait_for_job(root: Path, job_id: Any, wait_seconds: Any = 5) -> dict[str, Any]:
@@ -1185,7 +1448,7 @@ def acquire_lifecycle_lock(root: Path) -> Path:
     except FileExistsError as exc:
         try:
             info = os.lstat(lock)
-            owner = int(read_regular_file(lock, 64).strip()) if stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid() and not info.st_mode & 0o022 else -1
+            owner = int(read_regular_file(lock, 64).strip()) if stat.S_ISREG(info.st_mode) and _is_posix_private(info) else -1
             os.kill(owner, 0)
         except ProcessLookupError:
             lock.unlink(missing_ok=True)
@@ -1523,7 +1786,7 @@ def validate_ssh_alias(value: Any) -> str:
         info = os.lstat(config)
         if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
             raise ValueError("~/.ssh/config must be a regular file when using remote scanning")
-        if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+        if not _is_posix_private(info):
             raise ValueError("~/.ssh/config must be private and owned by this user")
         text = read_regular_file(config, MAX_OUTPUT)
     except FileNotFoundError as exc:
@@ -1562,7 +1825,7 @@ def validate_identity_file(value: Any) -> str | None:
     if not path.is_absolute() or path.is_symlink():
         raise ValueError("identityFile must be an absolute, non-symlinked local path")
     info = os.lstat(path)
-    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+    if not stat.S_ISREG(info.st_mode) or not _is_posix_private(info, 0o077):
         raise ValueError("identityFile must be a regular file owned by this user with mode 0600 or stricter")
     return str(path)
 
@@ -1664,11 +1927,13 @@ def mirror_remote_report(response: dict[str, Any], local_report_directory: Any) 
     except json.JSONDecodeError:
         return result
     report_text = payload.pop("reportText", None)
+    findings_text = payload.pop("findingsText", None)
     report_id = payload.get("reportId")
     if not isinstance(report_text, str) or not isinstance(report_id, str) or not report_id.isdigit():
         return result
     local_root = report_directory(local_report_directory if isinstance(local_report_directory, str) else os.getcwd())
-    destination = run_directory(local_root, report_id, create=True) / "result.md"
+    local_dir = run_directory(local_root, report_id, create=True)
+    destination = local_dir / "result.md"
     if len(report_text.encode('utf-8')) > MAX_REPORT:
         raise ValueError('Remote report exceeds local report size limit')
     if destination.exists():
@@ -1678,13 +1943,24 @@ def mirror_remote_report(response: dict[str, Any], local_report_directory: Any) 
         atomic_write(destination, report_text, replace=False)
     payload["remotePath"] = payload.get("path")
     payload["path"] = str(destination)
+    if isinstance(findings_text, str):
+        if len(findings_text.encode('utf-8')) > MAX_REPORT:
+            raise ValueError('Remote findings document exceeds local report size limit')
+        findings_dest = local_dir / "findings.json"
+        if findings_dest.exists():
+            if read_regular_file(findings_dest, MAX_REPORT) != findings_text:
+                raise ValueError('Existing local findings.json differs; refusing overwrite')
+        else:
+            atomic_write(findings_dest, findings_text, replace=False)
+        payload["remoteFindingsPath"] = payload.get("findingsPath")
+        payload["findingsPath"] = str(findings_dest)
     payload["storedLocally"] = True
     result["content"] = [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}]
     return result
 
 
 def remote_call(alias: str, operation: str, arguments: dict[str, Any], local_report_directory: Any = None, identity_file: str | None = None) -> dict[str, Any]:
-    if operation not in {"system_read_run", "system_bootstrap", "system_doctor", "system_plan", "system_virtual_run", "system_run", "system_poll_job", "system_record_job", "system_ingest", "system_start_run", "system_record_run", "system_finalize_run", "system_ai_triage_payload", "system_advisory_lookup"}:
+    if operation not in {"system_read_run", "system_prior_runs", "system_bootstrap", "system_doctor", "system_plan", "system_virtual_run", "system_run", "system_poll_job", "system_record_job", "system_ingest", "system_start_run", "system_record_run", "system_finalize_run", "system_ai_triage_payload", "system_advisory_lookup"}:
         raise ValueError("remote operation is not allowlisted")
     if not isinstance(arguments, dict):
         raise ValueError("remote operation arguments must be an object")
@@ -1725,9 +2001,10 @@ def call(name: str, args: dict[str, Any]) -> dict[str, Any]:
         fd = os.open(directory / 'system-scanner.lock', os.O_CREAT | os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0), 0o600)
         with os.fdopen(fd, 'r+') as handle:
             info = os.fstat(handle.fileno())
-            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            if not stat.S_ISREG(info.st_mode) or not _is_posix_private(info, 0o077):
                 raise ValueError('Unsafe lifecycle lock file')
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if fcntl is not None:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             RUNS.clear()
             if name in {'system_run', 'system_record_run', 'system_record_job'} and args.get('runId'):
                 if started_run(root, args['runId']).get('finalizedReport'):
@@ -1906,9 +2183,13 @@ def dispatch(name: str, args: dict[str, Any]) -> dict[str, Any]:
         if name == "system_finalize_run":
             root = report_directory(args.get("reportDirectory")); run_id = args.get("runId"); run = started_run(root, run_id)
             if run.get('finalizedReport'):
-                result = {'runId': run_id, 'path': run['finalizedReport'], 'reportId': Path(run['finalizedReport']).parent.name, 'finalized': True, 'truncated': False, 'redacted': True}
+                report_path = Path(run['finalizedReport'])
+                findings_path = report_path.parent / 'findings.json'
+                result = {'runId': run_id, 'path': run['finalizedReport'], 'findingsPath': str(findings_path), 'reportId': report_path.parent.name, 'finalized': True, 'truncated': False, 'redacted': True}
                 if args.get('includeReportText') is True:
-                    result['reportText'] = read_regular_file(Path(result['path']), MAX_REPORT)
+                    result['reportText'] = read_regular_file(report_path, MAX_REPORT)
+                    if findings_path.is_file():
+                        result['findingsText'] = read_regular_file(findings_path, MAX_REPORT)
                 return content(result)
             reconcile_results(root, str(run_id), run)
             finding_count = sum(len(item.get("findings", [])) for item in run["scannerResults"])
@@ -1924,15 +2205,17 @@ def dispatch(name: str, args: dict[str, Any]) -> dict[str, Any]:
                 actual = {item.get("findingIndex") for item in notes if isinstance(item, dict)}
                 if actual != expected:
                     raise ValueError(f"record host AI triage for every finding before finalizing (missing {len(expected - actual)})")
-            if run["mode"] == "scan-agent" and run["consent"].get("agentReview") is True and not run.get("agentReview"):
-                raise ValueError("record approved agent review before finalizing")
-            if run['mode'] == 'scan-agent' and run['consent'].get('agentReview') is True:
+            if run["mode"] == "scan-agent" and run["consent"].get("agentReview") is True and finding_count > 0:
+                if not run.get("agentReview"):
+                    raise ValueError("record approved agent review before finalizing")
                 reviewed = {n.get('findingIndex') for n in run['agentReview'].get('findingNotes', [])}
                 if reviewed != set(range(finding_count)):
                     raise ValueError('Independent review must cover every recorded finding before finalization')
             result = write_report(root, run, str(run_id))
             if args.get("includeReportText") is True:
                 result["reportText"] = read_regular_file(Path(result['path']), MAX_REPORT)
+                if Path(result['findingsPath']).is_file():
+                    result["findingsText"] = read_regular_file(Path(result['findingsPath']), MAX_REPORT)
             run['finalizedReport'] = result['path']
             save_run(root, str(run_id), run)
             RUNS.pop(str(run_id), None)

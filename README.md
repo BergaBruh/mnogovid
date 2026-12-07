@@ -71,9 +71,9 @@ another:
 4. Share bounded, redacted findings with the host AI.
 5. Request an independent agent review.
 
-For the system scanner, active port scanning, local service probes, image
+For the system scanner, passwordless `sudo -n` for root-required adapters, active port scanning, local service probes, image
 scanner databases, and traffic capture are additional independent consents. It
-never installs a tool, invokes `sudo`, applies a fix, or writes a packet-capture
+never installs a tool, prompts for a sudo password, applies a fix, or writes a packet-capture
 file.
 
 Scanner commands use an allowlist and argv execution without a shell. Network
