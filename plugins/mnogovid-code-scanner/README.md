@@ -107,27 +107,56 @@ Each permission is independent:
 | Network consent | Run a network-dependent scanner after it is separately approved. It is a policy gate, not network isolation. |
 | Per-scanner approval | Start one specific scanner process after its command preview and recorded lifecycle `runId`. |
 | AI sharing | Send a bounded payload to the host AI; `trustedAi` may expand non-secret diagnostics after separate consent, while secrets remain scrubbed. |
-| Agent review | Give the same bounded evidence and recorded AI triage to `security-triage`. |
+| Agent review | Give the same bounded evidence (without host-AI verdicts) to `security-triage`. |
 
 No permission implies another. A whole-workspace authorization does not permit
-network access, profile writing, or scanner execution by itself.
+network access, profile writing, or scanner execution by itself. Read-only
+`security_resolve_policy` resolves hierarchical `SECURITY.md` files (`untrustedPolicyData: true`)
+for triage context only and never waives consent.
 
 ## Report
 
-Finalization also writes `findings.json` beside `result.md`. Machine-readable
-verdicts are authoritative; report prose does not change them. New reviews use
-`confirmed` (requires `evidenceQuote`, optional severity), `needs_validation`
-(requires `blocker` and safe `validationPlan`), or `rejected` (requires `reason`).
-Severity is forbidden for non-confirmed verdicts. Legacy `true_positive`,
-`needs_review`, and `false_positive` remain accepted aliases.
+Finalization (`security_finalize_run`) writes `findings.json` and `results.sarif`
+(returned as `sarifPath`) beside `result.md`. `results.sarif` is SARIF 2.1.0 with
+git provenance (`versionControlProvenance` from `sourceRef`),
+`partialFingerprints`, CWE/STRIDE rule tags, and non-failing coverage entries
+(`pass` / `open` / `notApplicable`) for planned adapters.
 
+Machine-readable verdicts in `findings.json` are authoritative; report prose
+does not change them. New reviews use `confirmed` (requires `evidenceQuote`,
+optional severity), `needs_validation` (requires `blocker` and safe
+`validationPlan`), or `rejected` (requires `reason`). Severity is forbidden for
+non-confirmed verdicts. Legacy `true_positive`, `needs_review`, and
+`false_positive` remain accepted aliases. Triage notes also accept optional
+structured evidence fields (`source`, `control`, `sink`, `boundary`,
+`counterevidence`, `proofGaps`, `policyBasis`).
+
+`security_plan` discovers workspace `SECURITY.md` paths in `policyFiles`, and
+`security_resolve_policy` resolves root-to-leaf policies for a given `scopePath`
+(closest scoped policy wins; missing policy neither confirms nor rejects).
 `security_prior_runs` reads prior verdicts by stable fingerprint. Only unchanged
 unassessed evidence matching prior `rejected` receives `suppressedByPrior`;
-findings remain visible. Preserve `findingId` in review notes and follow
-`nextOffset` through all triage pages. Independent reviewers receive no host-AI
-verdicts, confidence, or rationale. Secret-bearing paths remain withheld even
-with `trustedAi`. Source positions that cannot be verified are marked
+findings remain visible. Comparing against the latest prior `findings.json`
+produces `regressionDiff` (`newFindings`, `resolvedFindings`,
+`persistingFindings`, `baselineReportId`) in `findings.json` and a
+**Changes since previous run** section in `result.md`.
+
+Preserve `findingId` in review notes and follow `nextOffset` through all triage
+pages. Independent reviewers receive no host-AI verdicts, confidence, or
+rationale. When host-AI triage and independent `agentReview` disagree,
+overturned host-AI claims are retained explicitly in **Disagreements and
+retracted host-AI claims** (`result.md`) and `disagreement` (`findings.json`)
+rather than silently dropped. Secret-bearing paths remain withheld even with
+`trustedAi`. Source positions that cannot be verified are marked
 `location_unverified`, not newly confirmed.
+
+Scanner execution and `security_ingest` normalize all allowlisted code-scanner
+adapters (`semgrep`, `gosec`, `bandit`, `brakeman`, `gitleaks`, `trufflehog`,
+`detect-secrets`, `trivy-fs`, `osv-scanner`, `grype`, `syft` SBOM inventory
+without false vulnerabilities, `cargo-audit`, `cargo-deny`, `pip-audit`,
+`npm-audit`, `pnpm-audit`, `yarn-audit`, `govulncheck`, `bundler-audit`,
+`composer-audit`, `checkov`, `kics`) plus SARIF, GitHub Dependabot JSON, and
+GitHub Code Scanning JSON alerts.
 
 Reports state adapter coverage and partial-pass gaps. `sourceRef` captures Git
 commit and dirty state; missing metadata is null. A warning flags unignored
@@ -135,20 +164,27 @@ commit and dirty state; missing metadata is null. A warning flags unignored
 discovery; lockfiles remain available for SCA.
 See [findings schema](../../docs/findings-schema.md) for contracts and attribution.
 
-Every scan writes a new report to:
+Every scan writes a new report bundle to:
 
 ```text
-<project>/.mnogovid/code-scanner/<timestamp>/result.md
+<project>/.mnogovid/code-scanner/<timestamp>/
+  result.md
+  findings.json
+  results.sarif
 ```
 
-The report is reader-first:
+The Markdown report is reader-first:
 
 1. **Verdict** — whether action or human review is needed and whether scan
    coverage is incomplete.
-2. **What needs attention** — one item per finding with scanner, location,
+2. **Changes since previous run** — new, resolved, and persisting findings
+   compared by fingerprint against the latest prior run.
+3. **What needs attention** — one item per finding with scanner, location,
    severity, AI assessment, and a detailed explanation.
-3. **Scan coverage** — completed, incomplete, and failed scanners.
-4. **Coverage gaps** — a concrete recovery step and a short redacted
+4. **Disagreements and retracted host-AI claims** — explicit comparison when
+   host-AI triage and independent `agentReview` disagree.
+5. **Scan coverage** — completed, incomplete, and failed scanners.
+6. **Coverage gaps** — a concrete recovery step and a short redacted
    diagnostic when a scanner did not produce usable output.
 
 For AI and agent modes, every scanner finding must have a detailed AI note.
@@ -211,7 +247,25 @@ are loaded.
 Only allowlisted scanner executables run, always as an argv array without a
 shell. AI receives the bounded payload produced by the MCP server. Strict-
 redacted mode is the default; `trustedAi` may expand non-secret diagnostics
-after separate consent. OSV advisory lookup requires separate network
-approval. The plugin never performs automatic remediation.
+after separate consent. Surgical secret redaction masks `Authorization`/`Bearer`
+headers, `Cookie`/`Set-Cookie`, session tokens, JWTs, GitHub (`ghp_`,
+`github_pat_`), GitLab (`glpat-`), Slack (`xox[baprs]-`), `sk-`, AWS (`AKIA`),
+and Google (`AIza`) tokens, PEM blocks, and secret-bearing file paths in place.
+
+Indirect prompt-injection quarantine protects triage and policy review:
+`security_ai_triage_payload` tags evidence with
+`untrustedEvidenceEnvelope: "UNTRUSTED_SCANNER_EVIDENCE"`, defangs Unicode
+tag smuggling, bidi overrides, excessive zero-width characters, chat-template
+tokens, and forged envelope markers, and reports `injectionRisk`
+(`low`|`medium`|`high`) with `injectionSignals`. `security_resolve_policy`
+refuses symlinks and out-of-root traversal, bounds file size, redacts secrets,
+and marks resolved `SECURITY.md` contents `untrustedPolicyData: true`. OSV
+advisory lookup requires separate network approval. The plugin never performs
+automatic remediation.
+
+Triage and policy-review guidance draws on Cloudflare `security-audit-skill`
+(MIT), Alibaba `open-code-review` (Apache-2.0), OpenAI `codex-security`
+(Apache-2.0), BitterSecurity `Decepticon` (Apache-2.0), and Sachin Sharma /
+`Claude-BugHunter` (CC BY 4.0, triage gate and retraction methodology).
 
 Licensed under the Apache License 2.0. See [LICENSE](LICENSE).
