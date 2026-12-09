@@ -6,6 +6,7 @@ or bypass the MCP server.
 
 | Host | Files | Activation |
 | --- | --- | --- |
+| Antigravity | `.antigravity-plugin/plugin.json`, `mcp_config.json`, `hooks.json`, root `agents/*.md`, `skills/*` | Install with `agy plugin install https://github.com/BergaBruh/mnogovid` (or the plugin subfolder URL) and run `/system-scan`, `/system-drift`, `/system-hardening`, `/system-verify-fix`, or `/system-incident-triage`. |
 | Codex | `openai-codex/agents/{system-orchestrator,system-triage,system-hardening-advisor,system-drift-analyst}.md`; root `commands/{system-scan,system-drift,system-hardening,system-verify-fix}.md`; `skills/*` | Mention `@mnogovid-system-scanner` or run `/mnogovid-system-scanner:system-scan`, `system-drift`, `system-hardening`, or `system-verify-fix`. Bootstrap checks the profile/toolchain before mode selection. |
 | Claude Code | `claude/agents/{system-orchestrator,system-triage,system-hardening-advisor,system-drift-analyst}.md`; root `commands/{system-scan,system-drift,system-hardening,system-verify-fix}.md`; `skills/*` | Install the plugin, restart Claude Code, and run `/system-scan`, `/system-drift`, `/system-hardening`, or `/system-verify-fix`. |
 | OpenCode | `opencode/.opencode/agents/*.md`, `opencode/.opencode/commands/*.md`, and npm MCP binary | Add an `mcp` stanza that runs `npx --yes @bergabruh/system-scanner`; OpenCode exposes the Python MCP tools with the server-name prefix (`mnogovid-system-scanner_`). |

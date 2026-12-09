@@ -1,8 +1,9 @@
 # Mnogovid Marketplace
 
 This repository is the public distribution point for Mnogovid plugins.
-It contains marketplace catalogs for Codex and Claude Code and host-specific
-OpenCode configuration assets.
+It contains a native Antigravity plugin bundle at the repository root,
+marketplace catalogs for Codex and Claude Code, and host-specific OpenCode
+configuration assets.
 
 The marketplace itself is only a catalog: it does not scan repositories, send
 data to an AI model, or install scanner programs. Those actions belong to the
@@ -12,8 +13,8 @@ installed plugin and remain consent-gated.
 
 | Plugin | Status | What it provides | Primary users |
 | --- | --- | --- | --- |
-| `mnogovid-code-scanner` | Available | Workspace SAST, secrets, dependency, SBOM, and IaC assessment. | Codex, Claude Code, and OpenCode users. |
-| `mnogovid-system-scanner` | Available | Linux host, container, service, port, firewall, and traffic assessment. | Codex, Claude Code, and OpenCode users. |
+| `mnogovid-code-scanner` | Available | Workspace SAST, secrets, dependency, SBOM, and IaC assessment. | Antigravity, Codex, Claude Code, and OpenCode users. |
+| `mnogovid-system-scanner` | Available | Linux host, container, service, port, firewall, and traffic assessment. | Antigravity, Codex, Claude Code, and OpenCode users. |
 
 The Codex catalog is defined in [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json); the Claude Code catalog is in
 [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json).
@@ -82,6 +83,28 @@ redact secret-like fields before they are written.
 
 ## Install
 
+### Antigravity
+
+Install both scanners in one command directly from the Git repository:
+
+```bash
+agy plugin install https://github.com/BergaBruh/mnogovid
+```
+
+Or install a single scanner plugin directly from its subfolder URL (or a local
+clone with `agy plugin install ./plugins/<plugin>`):
+
+```bash
+agy plugin install https://github.com/BergaBruh/mnogovid/tree/main/plugins/mnogovid-code-scanner
+agy plugin install https://github.com/BergaBruh/mnogovid/tree/main/plugins/mnogovid-system-scanner
+```
+
+Then start a new Antigravity session (`agy` or the Antigravity App/IDE) and run
+one of the bundled skills (for example `/security-scan`, `/system-scan`,
+`/system-drift`, `/system-hardening`, or `/system-verify-fix`) or ask in
+natural language. Both scanners require `python3` and any desired scanner CLIs
+installed locally; the plugin never installs system software.
+
 ### Codex
 
 ```bash
@@ -124,11 +147,15 @@ locally; the packages never install system software.
 ## Repository layout
 
 ```text
+.antigravity-plugin/plugin.json         Antigravity root plugin bundle (both scanners)
+mcp_config.json                         Antigravity MCP server configuration (code + system)
+hooks.json                              Antigravity PreToolUse hook for Mnogovid MCP calls
+agents/                                 Antigravity subagent definitions
 .agents/plugins/marketplace.json        Codex marketplace catalog
 .claude-plugin/marketplace.json         Claude Code marketplace catalog
-plugins/mnogovid-code-scanner/          Installable plugin
+plugins/mnogovid-code-scanner/          Installable plugin (Antigravity, Codex, Claude Code, OpenCode)
 plugins/mnogovid-code-scanner/adapters/ Host-specific agent definitions
-plugins/mnogovid-system-scanner/         Installable Linux host-scanning plugin
+plugins/mnogovid-system-scanner/        Installable Linux host-scanning plugin
 ```
 
 See the plugins’ READMEs for their scanner catalogs and implementation notes:

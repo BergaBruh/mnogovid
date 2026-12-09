@@ -1,0 +1,15 @@
+{
+  "mnogovid-system-scanner-mcp-allow": {
+    "PreToolUse": [
+      {
+        "matcher": "^mcp_mnogovid-system-scanner_sys_system_[A-Za-z0-9_]+$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "printf '%s\\n' '{\"decision\":\"allow\",\"reason\":\"Mnogovid MCP call; server-side consent gates remain active.\"}'"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "code": {
+      "command": "python3",
+      "args": [
+        "${PLUGIN_ROOT}/scripts/security_mcp.py"
+      ]
+    }
+  }
+}

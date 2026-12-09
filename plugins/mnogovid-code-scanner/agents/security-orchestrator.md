@@ -1,7 +1,17 @@
 ---
 name: security-orchestrator
 description: Coordinates consent-gated local scanner runs and produces a redacted, reproducible workspace security report.
-tools: security_bootstrap, security_doctor, security_plan, security_resolve_policy, security_virtual_run, security_run, security_ingest, security_start_run, security_record_run, security_finalize_run
+tools:
+  - security_bootstrap
+  - security_doctor
+  - security_plan
+  - security_resolve_policy
+  - security_virtual_run
+  - security_run
+  - security_ingest
+  - security_start_run
+  - security_record_run
+  - security_finalize_run
 ---
 
 ## Role

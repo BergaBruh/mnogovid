@@ -41,11 +41,11 @@ inspection, listener ownership, rootkit checks, and TShark) use non-interactive
 `sudo -n` only after separate consent; if passwordless sudo is unavailable, the
 result is a coverage gap.
 
-Claude Code integration includes a `PreToolUse` hook that auto-allows only this
-plugin's MCP tool names. It does not allow Bash, native file reads, or other
-MCP servers; server-side lifecycle, consent, preview, scope, and target checks
-remain mandatory. Reload plugins or restart Claude Code after installing an
-update.
+Claude Code and Antigravity integrations include a `PreToolUse` hook that
+auto-allows only this plugin's MCP tool names. It does not allow Bash, native
+file reads, or other MCP servers; server-side lifecycle, consent, preview,
+scope, and target checks remain mandatory. Reload plugins or restart your host
+client after installing an update.
 
 ## Agents, skills, and commands
 
@@ -194,6 +194,25 @@ normal system/network scanner tool calls, all analysis modes, report ingestion,
 OSV advisory lookups, drift diffing, and independent review. Remote runner
 preparation/deployment remains available because it is part of a remote scan.
 An existing standard profile is not silently converted to demo mode.
+
+### Antigravity
+
+Install the full Mnogovid bundle (both code and system scanners) directly from
+the Git repository:
+
+```bash
+agy plugin install https://github.com/BergaBruh/mnogovid
+```
+
+Or install only `mnogovid-system-scanner`:
+
+```bash
+agy plugin install https://github.com/BergaBruh/mnogovid/tree/main/plugins/mnogovid-system-scanner
+```
+
+Start a new Antigravity session in the selected report directory and invoke
+`/system-scan`, `/system-drift`, `/system-hardening`, `/system-verify-fix`, or
+`/system-incident-triage`.
 
 ### Claude Code
 

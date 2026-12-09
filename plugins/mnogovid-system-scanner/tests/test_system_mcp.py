@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -470,7 +471,7 @@ class SystemMcpTests(unittest.TestCase):
 
     def test_cross_surface_assets_exist(self) -> None:
         root = Path(__file__).resolve().parents[1]
-        for relative in ("claude-code.mcp.json.example", "opencode.json.example", "bin/mnogovid-system-scanner.mjs", "commands/system-scan.md", "adapters/openai-codex/agents/system-orchestrator.md", "adapters/claude/agents/system-triage.md", "adapters/opencode/.opencode/commands/system-scan.md"):
+        for relative in (".antigravity-plugin/plugin.json", "mcp_config.json", "hooks.json", "claude-code.mcp.json.example", "opencode.json.example", "bin/mnogovid-system-scanner.mjs", "commands/system-scan.md", "adapters/openai-codex/agents/system-orchestrator.md", "adapters/claude/agents/system-triage.md", "adapters/opencode/.opencode/commands/system-scan.md"):
             self.assertTrue((root / relative).is_file(), relative)
 
     def test_npm_mcp_binary_proxies_to_the_python_server(self) -> None:
@@ -1388,6 +1389,32 @@ class SystemMcpTests(unittest.TestCase):
         self.assertEqual(drift_by_lifecycle["baselineReportId"], final1["reportId"])
         self.assertEqual(drift_by_lifecycle["currentReportId"], final2["reportId"])
         self.assertEqual(drift_by_lifecycle["findingsDelta"]["counts"], {"new": 1, "resolved": 1, "persisting": 0})
+
+    def test_antigravity_plugin_bundle_and_tool_name_limits(self) -> None:
+        plugin_root = Path(__file__).resolve().parents[1]
+        repo_root = plugin_root.parents[1]
+        for target_root, server_key, expected_plugin in (
+            (plugin_root, "sys", "mnogovid-system-scanner"),
+            (repo_root, "system", "mnogovid"),
+        ):
+            manifest = json.loads((target_root / ".antigravity-plugin" / "plugin.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["name"], expected_plugin)
+            mcp_cfg = json.loads((target_root / "mcp_config.json").read_text(encoding="utf-8"))
+            server = mcp_cfg["mcpServers"][server_key]
+            argv = [server["command"], *[arg.replace("${PLUGIN_ROOT}", str(target_root)) for arg in server["args"]]]
+            request = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+            completed = subprocess.run(argv, input=json.dumps(request) + "\n", text=True, capture_output=True, timeout=5, check=False)
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            tools = json.loads(completed.stdout)["result"]["tools"]
+            hooks = json.loads((target_root / "hooks.json").read_text(encoding="utf-8"))
+            matcher = next(iter(hooks.values()))["PreToolUse"][0]["matcher"]
+            pattern = re.compile(matcher)
+            for tool in tools:
+                full_name = f"mcp_{expected_plugin}_{server_key}_{tool['name']}"
+                self.assertLessEqual(len(full_name), 64, full_name)
+                self.assertRegex(full_name, pattern)
+            self.assertNotRegex("run_command", pattern)
+            self.assertNotRegex("mcp_other_server_tool", pattern)
 
 
 if __name__ == "__main__":

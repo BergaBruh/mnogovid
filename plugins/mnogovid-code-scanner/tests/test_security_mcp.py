@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import stat
 import subprocess
 import tempfile
@@ -792,6 +793,32 @@ class SecurityMcpBootstrapTests(unittest.TestCase):
         security_mcp.call("security_record_run", {"workspace": str(root), "runId": rid_agree, "kind": "agent_review", "entry": {"findingNotes": note}})
         done_agree = payload(security_mcp.call("security_finalize_run", {"workspace": str(root), "runId": rid_agree}))
         self.assertNotIn("## Disagreements and retracted host-AI claims", Path(done_agree["path"]).read_text(encoding="utf-8"))
+
+    def test_antigravity_plugin_bundle_and_tool_name_limits(self) -> None:
+        plugin_root = Path(__file__).resolve().parents[1]
+        repo_root = plugin_root.parents[1]
+        for target_root, server_key, expected_plugin in (
+            (plugin_root, "code", "mnogovid-code-scanner"),
+            (repo_root, "code", "mnogovid"),
+        ):
+            manifest = json.loads((target_root / ".antigravity-plugin" / "plugin.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["name"], expected_plugin)
+            mcp_cfg = json.loads((target_root / "mcp_config.json").read_text(encoding="utf-8"))
+            server = mcp_cfg["mcpServers"][server_key]
+            argv = [server["command"], *[arg.replace("${PLUGIN_ROOT}", str(target_root)) for arg in server["args"]]]
+            request = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+            completed = subprocess.run(argv, input=json.dumps(request) + "\n", text=True, capture_output=True, timeout=5, check=False)
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            tools = json.loads(completed.stdout)["result"]["tools"]
+            hooks = json.loads((target_root / "hooks.json").read_text(encoding="utf-8"))
+            matcher = next(iter(hooks.values()))["PreToolUse"][0]["matcher"]
+            pattern = re.compile(matcher)
+            for tool in tools:
+                full_name = f"mcp_{expected_plugin}_{server_key}_{tool['name']}"
+                self.assertLessEqual(len(full_name), 64, full_name)
+                self.assertRegex(full_name, pattern)
+            self.assertNotRegex("run_command", pattern)
+            self.assertNotRegex("mcp_other_server_tool", pattern)
 
 
 if __name__ == "__main__":

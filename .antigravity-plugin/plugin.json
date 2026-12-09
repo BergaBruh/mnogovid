@@ -1,0 +1,21 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "mnogovid",
+  "displayName": "Mnogovid Security Scanners",
+  "version": "2.6.0",
+  "description": "Consent-gated workspace code security and Linux host security scanning with local, AI-assisted, and independent-agent triage modes.",
+  "author": {
+    "name": "BergaBruh",
+    "url": "https://github.com/BergaBruh"
+  },
+  "homepage": "https://github.com/BergaBruh/mnogovid",
+  "repository": "https://github.com/BergaBruh/mnogovid",
+  "skills": [
+    "./plugins/mnogovid-code-scanner/skills",
+    "./plugins/mnogovid-system-scanner/skills"
+  ],
+  "suggestedPrompts": [
+    "Start Mnogovid Code Scanner onboarding for this workspace: bootstrap and validate the profile/toolchain, create a missing profile only after consent, ask for adapters-only, AI-triage, or independent-review mode, and return a redacted report with coverage gaps.",
+    "Start Mnogovid System Scanner onboarding for this Linux host: choose local or user-supplied remote SSH target, bootstrap and validate the profile/toolchain, ask for scan groups before analysis mode, and return a redacted report with coverage gaps."
+  ]
+}

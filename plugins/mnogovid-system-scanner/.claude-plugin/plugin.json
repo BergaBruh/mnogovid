@@ -1,6 +1,6 @@
 {
   "name": "mnogovid-system-scanner",
-  "version": "2.1.9",
+  "version": "2.6.0",
   "description": "Consent-gated Linux host security assessment, posture drift analysis, structural hardening planning, runtime fix verification, and bounded network observation with SARIF 2.1.0 reporting.",
   "author": { "name": "BergaBruh" },
   "license": "Apache-2.0"

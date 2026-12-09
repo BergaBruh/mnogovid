@@ -5,9 +5,10 @@ into a readable Markdown report, and can add an evidence-bound AI explanation
 or an independent agent review. It does not install scanners, change project
 files, or apply fixes.
 
-Claude Code integration includes a `PreToolUse` hook that auto-allows only this
-plugin's MCP tool names. It does not allow Bash, file edits, or other MCP
-servers; scanner lifecycle and network-consent checks remain mandatory.
+Claude Code and Antigravity integrations include a `PreToolUse` hook that
+auto-allows only this plugin's MCP tool names. It does not allow Bash, file
+edits, or other MCP servers; scanner lifecycle and network-consent checks remain
+mandatory.
 
 ## Install and run
 
@@ -17,6 +18,24 @@ manual initializer below is only for inspection outside an agent session.
 
 Choose the section for your agent host. The scan modes and consent policy are
 the same everywhere; only installation and invocation differ.
+
+### Antigravity
+
+Install the full Mnogovid bundle (both code and system scanners) directly from
+the Git repository:
+
+```bash
+agy plugin install https://github.com/BergaBruh/mnogovid
+```
+
+Or install only `mnogovid-code-scanner`:
+
+```bash
+agy plugin install https://github.com/BergaBruh/mnogovid/tree/main/plugins/mnogovid-code-scanner
+```
+
+Start a new Antigravity session in the target project and invoke `/security-scan`
+(or `/security-scan-ai` / `/security-scan-agent`).
 
 ### Codex
 

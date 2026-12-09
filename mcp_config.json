@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "code": {
+      "command": "python3",
+      "args": [
+        "${PLUGIN_ROOT}/plugins/mnogovid-code-scanner/scripts/security_mcp.py"
+      ]
+    },
+    "system": {
+      "command": "python3",
+      "args": [
+        "${PLUGIN_ROOT}/plugins/mnogovid-system-scanner/scripts/system_mcp.py"
+      ]
+    }
+  }
+}

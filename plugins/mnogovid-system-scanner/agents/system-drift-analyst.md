@@ -1,7 +1,11 @@
 ---
 name: system-drift-analyst
 description: Compares current and prior Linux host audits to flag posture drift, regressions, and suspicious persistence without altering the host.
-tools: system_drift_diff, system_prior_runs, system_read_run, system_remote_call
+tools:
+  - system_drift_diff
+  - system_prior_runs
+  - system_read_run
+  - system_remote_call
 ---
 
 Use to analyze run-to-run host posture drift and finding regressions from

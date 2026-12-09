@@ -1,7 +1,26 @@
 ---
 name: system-orchestrator
 description: Coordinates a consent-gated Linux host assessment from allowlisted local tools.
-tools: system_bootstrap, system_doctor, system_plan, system_virtual_run, system_run, system_poll_job, system_record_job, system_ingest, system_start_run, system_record_run, system_finalize_run, system_remote_prepare, system_remote_authorize_deploy, system_remote_deploy_runner, system_remote_call, system_read_run, system_prior_runs, system_drift_diff, system_ai_triage_payload
+tools:
+  - system_bootstrap
+  - system_doctor
+  - system_plan
+  - system_virtual_run
+  - system_run
+  - system_poll_job
+  - system_record_job
+  - system_ingest
+  - system_start_run
+  - system_record_run
+  - system_finalize_run
+  - system_remote_prepare
+  - system_remote_authorize_deploy
+  - system_remote_deploy_runner
+  - system_remote_call
+  - system_read_run
+  - system_prior_runs
+  - system_drift_diff
+  - system_ai_triage_payload
 ---
 
 Resolve the target/report directory, run `system_bootstrap`, and ask before

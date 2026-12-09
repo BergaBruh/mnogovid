@@ -1,0 +1,16 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "mnogovid-system-scanner",
+  "displayName": "Mnogovid System Scanner",
+  "version": "2.6.0",
+  "description": "Consent-gated Linux host security assessment, posture drift analysis, structural hardening planning, runtime fix verification, and bounded network observation with SARIF 2.1.0 reporting.",
+  "author": {
+    "name": "BergaBruh",
+    "url": "https://github.com/BergaBruh"
+  },
+  "homepage": "https://github.com/BergaBruh/mnogovid",
+  "repository": "https://github.com/BergaBruh/mnogovid",
+  "suggestedPrompts": [
+    "Start Mnogovid System Scanner onboarding for this Linux host: choose local or user-supplied remote SSH target, bootstrap and validate the profile/toolchain, ask for scan groups before analysis mode, and return a redacted report with coverage gaps."
+  ]
+}

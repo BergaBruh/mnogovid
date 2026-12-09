@@ -1,0 +1,16 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "mnogovid-code-scanner",
+  "displayName": "Mnogovid Code Scanner",
+  "version": "2.6.0",
+  "description": "Standalone multi-scanner security orchestration for coding agents.",
+  "author": {
+    "name": "BergaBruh",
+    "url": "https://github.com/BergaBruh"
+  },
+  "homepage": "https://github.com/BergaBruh/mnogovid",
+  "repository": "https://github.com/BergaBruh/mnogovid",
+  "suggestedPrompts": [
+    "Start Mnogovid Code Scanner onboarding for this workspace: bootstrap and validate the profile/toolchain, create a missing profile only after consent, ask for adapters-only, AI-triage, or independent-review mode, and return a redacted report with coverage gaps."
+  ]
+}
