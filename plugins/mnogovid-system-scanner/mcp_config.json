@@ -4,7 +4,8 @@
       "command": "python3",
       "args": [
         "${PLUGIN_ROOT}/scripts/system_mcp.py"
-      ]
+      ],
+      "timeoutSeconds": 1800
     }
   }
 }

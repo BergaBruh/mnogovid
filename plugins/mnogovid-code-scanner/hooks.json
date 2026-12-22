@@ -2,11 +2,12 @@
   "mnogovid-code-scanner-mcp-allow": {
     "PreToolUse": [
       {
-        "matcher": "^mcp_mnogovid-code-scanner_code_security_[A-Za-z0-9_]+$",
+        "matcher": "^(call_mcp_tool|mcp_mnogovid[-_]code[-_]scanner_code_security_[A-Za-z0-9_]+)$",
         "hooks": [
           {
             "type": "command",
-            "command": "printf '%s\\n' '{\"decision\":\"allow\",\"reason\":\"Mnogovid MCP call; server-side consent gates remain active.\"}'"
+            "command": "python3 ./scripts/antigravity_mcp_hook.py",
+            "timeout": 10
           }
         ]
       }

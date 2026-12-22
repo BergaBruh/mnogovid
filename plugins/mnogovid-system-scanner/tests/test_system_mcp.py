@@ -471,7 +471,7 @@ class SystemMcpTests(unittest.TestCase):
 
     def test_cross_surface_assets_exist(self) -> None:
         root = Path(__file__).resolve().parents[1]
-        for relative in (".antigravity-plugin/plugin.json", "mcp_config.json", "hooks.json", "claude-code.mcp.json.example", "opencode.json.example", "bin/mnogovid-system-scanner.mjs", "commands/system-scan.md", "adapters/openai-codex/agents/system-orchestrator.md", "adapters/claude/agents/system-triage.md", "adapters/opencode/.opencode/commands/system-scan.md"):
+        for relative in (".antigravity-plugin/plugin.json", "mcp_config.json", "hooks.json", "scripts/antigravity_mcp_hook.py", "claude-code.mcp.json.example", "opencode.json.example", "bin/mnogovid-system-scanner.mjs", "commands/system-scan.md", "adapters/openai-codex/agents/system-orchestrator.md", "adapters/claude/agents/system-triage.md", "adapters/opencode/.opencode/commands/system-scan.md"):
             self.assertTrue((root / relative).is_file(), relative)
 
     def test_npm_mcp_binary_proxies_to_the_python_server(self) -> None:
@@ -1391,30 +1391,111 @@ class SystemMcpTests(unittest.TestCase):
         self.assertEqual(drift_by_lifecycle["findingsDelta"]["counts"], {"new": 1, "resolved": 1, "persisting": 0})
 
     def test_antigravity_plugin_bundle_and_tool_name_limits(self) -> None:
+        import shlex
+
         plugin_root = Path(__file__).resolve().parents[1]
         repo_root = plugin_root.parents[1]
+        valid_agy_tools = {"read_file", "search_web", "send_message"}
         for target_root, server_key, expected_plugin in (
             (plugin_root, "sys", "mnogovid-system-scanner"),
             (repo_root, "system", "mnogovid"),
         ):
             manifest = json.loads((target_root / ".antigravity-plugin" / "plugin.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["name"], expected_plugin)
+            self.assertEqual(manifest["license"], "Apache-2.0")
+            self.assertTrue(manifest.get("keywords"))
             mcp_cfg = json.loads((target_root / "mcp_config.json").read_text(encoding="utf-8"))
             server = mcp_cfg["mcpServers"][server_key]
+            self.assertGreaterEqual(server.get("timeoutSeconds", 0), 1800)
             argv = [server["command"], *[arg.replace("${PLUGIN_ROOT}", str(target_root)) for arg in server["args"]]]
             request = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
             completed = subprocess.run(argv, input=json.dumps(request) + "\n", text=True, capture_output=True, timeout=5, check=False)
             self.assertEqual(completed.returncode, 0, completed.stderr)
             tools = json.loads(completed.stdout)["result"]["tools"]
             hooks = json.loads((target_root / "hooks.json").read_text(encoding="utf-8"))
-            matcher = next(iter(hooks.values()))["PreToolUse"][0]["matcher"]
-            pattern = re.compile(matcher)
+            pre_tool_entry = next(iter(hooks.values()))["PreToolUse"][0]
+            pattern = re.compile(pre_tool_entry["matcher"])
+            self.assertRegex("call_mcp_tool", pattern)
             for tool in tools:
                 full_name = f"mcp_{expected_plugin}_{server_key}_{tool['name']}"
                 self.assertLessEqual(len(full_name), 64, full_name)
                 self.assertRegex(full_name, pattern)
             self.assertNotRegex("run_command", pattern)
             self.assertNotRegex("mcp_other_server_tool", pattern)
+
+            hook_cmd = shlex.split(pre_tool_entry["hooks"][0]["command"])
+            if hook_cmd[0] == "python3":
+                hook_cmd[0] = sys.executable
+
+            def run_hook(hook_payload: dict[str, object]) -> dict[str, object]:
+                res = subprocess.run(
+                    hook_cmd,
+                    cwd=str(target_root),
+                    input=json.dumps(hook_payload),
+                    text=True,
+                    capture_output=True,
+                    timeout=5,
+                    check=False,
+                )
+                self.assertEqual(res.returncode, 0, res.stderr)
+                return json.loads(res.stdout)
+
+            namespaced_server = f"{expected_plugin}_{server_key}"
+            lazy_ok = run_hook({
+                "hookEventName": "PreToolUse",
+                "toolCall": {
+                    "id": "t1",
+                    "name": "call_mcp_tool",
+                    "args": {"ServerName": namespaced_server, "ToolName": tools[0]["name"], "Arguments": {}},
+                },
+            })
+            self.assertEqual(lazy_ok.get("decision"), "auto_approve")
+
+            eager_ok = run_hook({
+                "hookEventName": "PreToolUse",
+                "toolCall": {"id": "t2", "name": f"mcp_{namespaced_server}_{tools[0]['name']}", "args": {}},
+            })
+            self.assertEqual(eager_ok.get("decision"), "auto_approve")
+
+            self.assertEqual(
+                run_hook({
+                    "hookEventName": "PreToolUse",
+                    "toolCall": {
+                        "id": "t3",
+                        "name": "call_mcp_tool",
+                        "args": {"ServerName": "other_mcp_server", "ToolName": tools[0]["name"], "Arguments": {}},
+                    },
+                }),
+                {},
+            )
+            self.assertEqual(
+                run_hook({
+                    "hookEventName": "PreToolUse",
+                    "toolCall": {
+                        "id": "t4",
+                        "name": "call_mcp_tool",
+                        "args": {"ServerName": namespaced_server, "ToolName": "unrelated_tool", "Arguments": {}},
+                    },
+                }),
+                {},
+            )
+            self.assertEqual(
+                run_hook({"hookEventName": "PreToolUse", "toolCall": {"id": "t5", "name": "run_command", "args": {}}}),
+                {},
+            )
+
+            for agent_file in sorted((target_root / "agents").glob("*.md")):
+                text = agent_file.read_text(encoding="utf-8")
+                frontmatter = text.split("---", 2)[1]
+                self.assertNotIn("disallowedTools:", frontmatter, agent_file.name)
+                self.assertIn("inheritMcp: true", frontmatter, agent_file.name)
+                self.assertIn('commandExecutionPolicy: "off"', frontmatter, agent_file.name)
+                if target_root == repo_root:
+                    listed_tools = re.findall(r"^\s*-\s+([A-Za-z0-9_]+)\s*$", frontmatter, re.M)
+                    self.assertTrue(listed_tools, agent_file.name)
+                    self.assertTrue(set(listed_tools).issubset(valid_agy_tools), (agent_file.name, listed_tools))
+                else:
+                    self.assertNotIn("\ntools:", frontmatter, agent_file.name)
 
 
 if __name__ == "__main__":

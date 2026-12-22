@@ -3,10 +3,12 @@ name: security-triage
 description: Independently validates redacted scanner findings against approved advisory evidence without host-AI verdicts.
 subagent: true
 mainAgent: false
-disallowedTools:
-  - write_file
-  - edit_file
-  - run_command
+commandExecutionPolicy: "off"
+tools:
+  - read_file
+  - search_web
+  - send_message
+inheritMcp: true
 ---
 
 ## Role

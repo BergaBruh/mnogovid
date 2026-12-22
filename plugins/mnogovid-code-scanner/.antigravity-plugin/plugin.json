@@ -10,6 +10,15 @@
   },
   "homepage": "https://github.com/BergaBruh/mnogovid",
   "repository": "https://github.com/BergaBruh/mnogovid",
+  "license": "Apache-2.0",
+  "keywords": [
+    "security",
+    "sast",
+    "secrets",
+    "sca",
+    "sbom",
+    "iac"
+  ],
   "suggestedPrompts": [
     "Start Mnogovid Code Scanner onboarding for this workspace: bootstrap and validate the profile/toolchain, create a missing profile only after consent, ask for adapters-only, AI-triage, or independent-review mode, and return a redacted report with coverage gaps."
   ]

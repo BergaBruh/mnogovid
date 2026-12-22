@@ -22,20 +22,22 @@ the same everywhere; only installation and invocation differ.
 ### Antigravity
 
 Install the full Mnogovid bundle (both code and system scanners) directly from
-the Git repository:
+the Git repository (local Antigravity App, CLI `agy`, or IDE):
 
 ```bash
 agy plugin install https://github.com/BergaBruh/mnogovid
 ```
 
-Or install only `mnogovid-code-scanner`:
+Or install only `mnogovid-code-scanner` from a local clone:
 
 ```bash
-agy plugin install https://github.com/BergaBruh/mnogovid/tree/main/plugins/mnogovid-code-scanner
+git clone https://github.com/BergaBruh/mnogovid.git
+agy plugin install ./mnogovid/plugins/mnogovid-code-scanner
 ```
 
 Start a new Antigravity session in the target project and invoke `/security-scan`
-(or `/security-scan-ai` / `/security-scan-agent`).
+(or `/security-scan-ai` / `/security-scan-agent`). Local stdio MCP plugins are
+supported in local Antigravity surfaces (not cloud-only Remote Agents).
 
 ### Codex
 

@@ -3,11 +3,11 @@ name: security-orchestrator
 description: Coordinates consent-gated local scanner runs and produces a redacted, reproducible workspace security report.
 subagent: true
 mainAgent: false
-disallowedTools:
-  - write_file
-  - edit_file
-  - run_command
-  - search_web
+commandExecutionPolicy: "off"
+tools:
+  - read_file
+  - send_message
+inheritMcp: true
 ---
 
 ## Role

@@ -3,10 +3,12 @@ name: system-hardening-advisor
 description: Plans prioritized, reversible Linux hardening steps from recorded scan evidence without scanning or modifying the host.
 subagent: true
 mainAgent: false
-disallowedTools:
-  - write_file
-  - edit_file
-  - run_command
+commandExecutionPolicy: "off"
+tools:
+  - read_file
+  - search_web
+  - send_message
+inheritMcp: true
 ---
 
 Use only after recorded scan evidence or prior finalized findings exist.

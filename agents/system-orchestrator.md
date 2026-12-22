@@ -3,11 +3,11 @@ name: system-orchestrator
 description: Coordinates a consent-gated Linux host assessment from allowlisted local tools.
 subagent: true
 mainAgent: false
-disallowedTools:
-  - write_file
-  - edit_file
-  - run_command
-  - search_web
+commandExecutionPolicy: "off"
+tools:
+  - read_file
+  - send_message
+inheritMcp: true
 ---
 
 Resolve the target/report directory, run `system_bootstrap`, and ask before

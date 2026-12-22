@@ -1,11 +1,10 @@
 ---
 name: system-triage
 description: Reviews redacted Linux host-security evidence independently without scanning or remediation.
-tools:
-  - system_ingest
-  - system_ai_triage_payload
-  - system_advisory_lookup
-  - system_prior_runs
+subagent: true
+mainAgent: false
+commandExecutionPolicy: "off"
+inheritMcp: true
 ---
 
 Use only after the unified workflow selects independent review. Evaluate

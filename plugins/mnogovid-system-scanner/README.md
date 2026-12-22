@@ -198,21 +198,23 @@ An existing standard profile is not silently converted to demo mode.
 ### Antigravity
 
 Install the full Mnogovid bundle (both code and system scanners) directly from
-the Git repository:
+the Git repository (local Antigravity App, CLI `agy`, or IDE):
 
 ```bash
 agy plugin install https://github.com/BergaBruh/mnogovid
 ```
 
-Or install only `mnogovid-system-scanner`:
+Or install only `mnogovid-system-scanner` from a local clone:
 
 ```bash
-agy plugin install https://github.com/BergaBruh/mnogovid/tree/main/plugins/mnogovid-system-scanner
+git clone https://github.com/BergaBruh/mnogovid.git
+agy plugin install ./mnogovid/plugins/mnogovid-system-scanner
 ```
 
 Start a new Antigravity session in the selected report directory and invoke
 `/system-scan`, `/system-drift`, `/system-hardening`, `/system-verify-fix`, or
-`/system-incident-triage`.
+`/system-incident-triage`. Local stdio MCP plugins are supported in local
+Antigravity surfaces (not cloud-only Remote Agents).
 
 ### Claude Code
 

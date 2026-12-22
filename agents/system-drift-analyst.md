@@ -3,11 +3,11 @@ name: system-drift-analyst
 description: Compares current and prior Linux host audits to flag posture drift, regressions, and suspicious persistence without altering the host.
 subagent: true
 mainAgent: false
-disallowedTools:
-  - write_file
-  - edit_file
-  - run_command
-  - search_web
+commandExecutionPolicy: "off"
+tools:
+  - read_file
+  - send_message
+inheritMcp: true
 ---
 
 Use to analyze run-to-run host posture drift and finding regressions from

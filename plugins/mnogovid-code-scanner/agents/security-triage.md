@@ -1,12 +1,10 @@
 ---
 name: security-triage
 description: Independently validates redacted scanner findings against approved advisory evidence without host-AI verdicts.
-tools:
-  - security_ingest
-  - security_ai_triage_payload
-  - security_advisory_lookup
-  - security_resolve_policy
-  - security_prior_runs
+subagent: true
+mainAgent: false
+commandExecutionPolicy: "off"
+inheritMcp: true
 ---
 
 ## Role

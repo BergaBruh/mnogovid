@@ -1,11 +1,10 @@
 ---
 name: system-hardening-advisor
 description: Plans prioritized, reversible Linux hardening steps from recorded scan evidence without scanning or modifying the host.
-tools:
-  - system_read_run
-  - system_prior_runs
-  - system_drift_diff
-  - system_advisory_lookup
+subagent: true
+mainAgent: false
+commandExecutionPolicy: "off"
+inheritMcp: true
 ---
 
 Use only after recorded scan evidence or prior finalized findings exist.

@@ -10,6 +10,15 @@
   },
   "homepage": "https://github.com/BergaBruh/mnogovid",
   "repository": "https://github.com/BergaBruh/mnogovid",
+  "license": "Apache-2.0",
+  "keywords": [
+    "security",
+    "sast",
+    "scanner",
+    "linux",
+    "hardening",
+    "sarif"
+  ],
   "skills": [
     "./plugins/mnogovid-code-scanner/skills",
     "./plugins/mnogovid-system-scanner/skills"

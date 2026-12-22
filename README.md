@@ -85,25 +85,28 @@ redact secret-like fields before they are written.
 
 ### Antigravity
 
-Install both scanners in one command directly from the Git repository:
+Install both scanners in one command directly from the Git repository (local
+Antigravity App, CLI `agy`, or IDE):
 
 ```bash
 agy plugin install https://github.com/BergaBruh/mnogovid
 ```
 
-Or install a single scanner plugin directly from its subfolder URL (or a local
-clone with `agy plugin install ./plugins/<plugin>`):
+Or install a single scanner plugin from a local clone:
 
 ```bash
-agy plugin install https://github.com/BergaBruh/mnogovid/tree/main/plugins/mnogovid-code-scanner
-agy plugin install https://github.com/BergaBruh/mnogovid/tree/main/plugins/mnogovid-system-scanner
+git clone https://github.com/BergaBruh/mnogovid.git
+agy plugin install ./mnogovid/plugins/mnogovid-code-scanner
+# or
+agy plugin install ./mnogovid/plugins/mnogovid-system-scanner
 ```
 
 Then start a new Antigravity session (`agy` or the Antigravity App/IDE) and run
 one of the bundled skills (for example `/security-scan`, `/system-scan`,
 `/system-drift`, `/system-hardening`, or `/system-verify-fix`) or ask in
-natural language. Both scanners require `python3` and any desired scanner CLIs
-installed locally; the plugin never installs system software.
+natural language. Both scanners run as local stdio MCP servers (not supported
+in cloud-only Remote Agents) and require `python3` plus any desired scanner
+CLIs installed locally; the plugin never installs system software.
 
 ### Codex
 
@@ -150,6 +153,7 @@ locally; the packages never install system software.
 .antigravity-plugin/plugin.json         Antigravity root plugin bundle (both scanners)
 mcp_config.json                         Antigravity MCP server configuration (code + system)
 hooks.json                              Antigravity PreToolUse hook for Mnogovid MCP calls
+scripts/antigravity_mcp_hook.py         Antigravity hook helper (lazy call_mcp_tool + eager MCP)
 agents/                                 Antigravity subagent definitions
 .agents/plugins/marketplace.json        Codex marketplace catalog
 .claude-plugin/marketplace.json         Claude Code marketplace catalog

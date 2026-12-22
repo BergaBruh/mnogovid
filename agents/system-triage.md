@@ -3,10 +3,12 @@ name: system-triage
 description: Reviews redacted Linux host-security evidence independently without scanning or remediation.
 subagent: true
 mainAgent: false
-disallowedTools:
-  - write_file
-  - edit_file
-  - run_command
+commandExecutionPolicy: "off"
+tools:
+  - read_file
+  - search_web
+  - send_message
+inheritMcp: true
 ---
 
 Use only after the unified workflow selects independent review. Evaluate

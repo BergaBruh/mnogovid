@@ -10,6 +10,15 @@
   },
   "homepage": "https://github.com/BergaBruh/mnogovid",
   "repository": "https://github.com/BergaBruh/mnogovid",
+  "license": "Apache-2.0",
+  "keywords": [
+    "security",
+    "linux",
+    "hardening",
+    "audit",
+    "drift",
+    "sarif"
+  ],
   "suggestedPrompts": [
     "Start Mnogovid System Scanner onboarding for this Linux host: choose local or user-supplied remote SSH target, bootstrap and validate the profile/toolchain, ask for scan groups before analysis mode, and return a redacted report with coverage gaps."
   ]
