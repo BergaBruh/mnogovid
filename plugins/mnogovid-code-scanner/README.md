@@ -140,8 +140,15 @@ for triage context only and never waives consent.
 Finalization (`security_finalize_run`) writes `findings.json` and `results.sarif`
 (returned as `sarifPath`) beside `result.md`. `results.sarif` is SARIF 2.1.0 with
 git provenance (`versionControlProvenance` from `sourceRef`),
-`partialFingerprints`, CWE/STRIDE rule tags, and non-failing coverage entries
-(`pass` / `open` / `notApplicable`) for planned adapters.
+`partialFingerprints`, CWE/STRIDE rule tags, urgency heat metadata, and
+non-failing coverage entries (`pass` / `open` / `notApplicable`) for planned
+adapters.
+
+Findings carry a deterministic **Fire / Smoke / Ice** urgency tier (`heat` and
+`heatReason`) alongside scanner severity so proof and known exploitation rank
+above raw CVSS. `security_advisory_lookup` (gated by `allowNetwork=true`)
+queries OSV and enriches CVE IDs with CISA KEV, FIRST EPSS, and ENISA EUVD
+exploitation intelligence (plus ransomware campaign flags).
 
 Machine-readable verdicts in `findings.json` are authoritative; report prose
 does not change them. New reviews use `confirmed` (requires `evidenceQuote`,
@@ -150,17 +157,21 @@ optional severity), `needs_validation` (requires `blocker` and safe
 non-confirmed verdicts. Legacy `true_positive`, `needs_review`, and
 `false_positive` remain accepted aliases. Triage notes also accept optional
 structured evidence fields (`source`, `control`, `sink`, `boundary`,
-`counterevidence`, `proofGaps`, `policyBasis`).
+`counterevidence`, `proofGaps`, `policyBasis`). Server-side verdict floors hold
+AI `rejected` attempts (`floorHeld: true`, `disputed: true`, effective verdict
+`needs_validation`) whenever a finding carries prompt-injection/`verdict_claim`
+signals or hard scanner evidence (such as a provider-verified active secret),
+and reject triage notes that echo planted hex canary markers.
 
 `security_plan` discovers workspace `SECURITY.md` paths in `policyFiles`, and
 `security_resolve_policy` resolves root-to-leaf policies for a given `scopePath`
 (closest scoped policy wins; missing policy neither confirms nor rejects).
 `security_prior_runs` reads prior verdicts by stable fingerprint. Only unchanged
-unassessed evidence matching prior `rejected` receives `suppressedByPrior`;
-findings remain visible. Comparing against the latest prior `findings.json`
-produces `regressionDiff` (`newFindings`, `resolvedFindings`,
-`persistingFindings`, `baselineReportId`) in `findings.json` and a
-**Changes since previous run** section in `result.md`.
+unassessed evidence matching a prior `rejected` verdict without injection or
+floor holds receives `suppressedByPrior`; findings remain visible. Comparing
+against the latest prior `findings.json` produces `regressionDiff` (`newFindings`,
+`resolvedFindings`, `persistingFindings`, `baselineReportId`) in `findings.json`
+and a **Changes since previous run** section in `result.md`.
 
 Preserve `findingId` in review notes and follow `nextOffset` through all triage
 pages. Independent reviewers receive no host-AI verdicts, confidence, or
@@ -172,12 +183,14 @@ rather than silently dropped. Secret-bearing paths remain withheld even with
 `location_unverified`, not newly confirmed.
 
 Scanner execution and `security_ingest` normalize all allowlisted code-scanner
-adapters (`semgrep`, `gosec`, `bandit`, `brakeman`, `gitleaks`, `trufflehog`,
-`detect-secrets`, `trivy-fs`, `osv-scanner`, `grype`, `syft` SBOM inventory
-without false vulnerabilities, `cargo-audit`, `cargo-deny`, `pip-audit`,
+adapters (`semgrep`, `gosec`, `bandit`, `brakeman`, `gitleaks`, `kingfisher`
+offline scan, `kingfisher-validate` network-consented live validator,
+`trufflehog`, `detect-secrets`, `trivy-fs`, `osv-scanner`, `grype`, `syft` SBOM
+inventory without false vulnerabilities, `cargo-audit`, `cargo-deny`, `pip-audit`,
 `npm-audit`, `pnpm-audit`, `yarn-audit`, `govulncheck`, `bundler-audit`,
 `composer-audit`, `checkov`, `kics`) plus SARIF, GitHub Dependabot JSON, and
-GitHub Code Scanning JSON alerts.
+GitHub Code Scanning JSON alerts. Output truncation is disclosed explicitly via
+`outputTruncated`, `partial`, and `cuts` rather than silently clipped.
 
 Reports state adapter coverage and partial-pass gaps. `sourceRef` captures Git
 commit and dirty state; missing metadata is null. A warning flags unignored
@@ -266,27 +279,42 @@ are loaded.
 ## Safety model
 
 Only allowlisted scanner executables run, always as an argv array without a
-shell. AI receives the bounded payload produced by the MCP server. Strict-
+shell, and MCP tool calls reject unknown arguments against `inputSchema` at
+runtime. AI receives the bounded payload produced by the MCP server. Strict-
 redacted mode is the default; `trustedAi` may expand non-secret diagnostics
 after separate consent. Surgical secret redaction masks `Authorization`/`Bearer`
-headers, `Cookie`/`Set-Cookie`, session tokens, JWTs, GitHub (`ghp_`,
-`github_pat_`), GitLab (`glpat-`), Slack (`xox[baprs]-`), `sk-`, AWS (`AKIA`),
-and Google (`AIza`) tokens, PEM blocks, and secret-bearing file paths in place.
+headers, `Cookie`/`Set-Cookie`, session tokens, JWTs, URL embedded passwords,
+GitHub (`ghp_`, `github_pat_`), GitLab (`glpat-`), Slack (`xox[baprs]-` and
+webhooks), Discord webhooks, Stripe (`sk_`/`rk_`), Anthropic (`sk-ant-`),
+OpenAI (`sk-`), SendGrid, Mailgun, Twilio, npm, PyPI, AWS (`AKIA`/`ASIA`),
+Azure Storage keys, Google (`AIza`, `GOCSPX-`) tokens, PEM blocks, and
+secret-bearing file paths in place while skipping obvious placeholders.
+`security_ai_triage_payload` attaches deduplicated `secretMetadata` (secret
+class, prefix, length, and per-session keyed HMAC fingerprint) plus explicit
+`cuts` truncation notices so the model keeps deduplication context without
+seeing raw secrets.
 
 Indirect prompt-injection quarantine protects triage and policy review:
 `security_ai_triage_payload` tags evidence with
-`untrustedEvidenceEnvelope: "UNTRUSTED_SCANNER_EVIDENCE"`, defangs Unicode
-tag smuggling, bidi overrides, excessive zero-width characters, chat-template
-tokens, and forged envelope markers, and reports `injectionRisk`
-(`low`|`medium`|`high`) with `injectionSignals`. `security_resolve_policy`
-refuses symlinks and out-of-root traversal, bounds file size, redacts secrets,
-and marks resolved `SECURITY.md` contents `untrustedPolicyData: true`. OSV
+`untrustedEvidenceEnvelope: "UNTRUSTED_SCANNER_EVIDENCE"` plus a per-run random
+`evidenceFenceNonce`, defangs Unicode tag smuggling, bidi overrides, excessive
+zero-width characters, chat-template tokens, and forged envelope markers, and
+reports `injectionRisk` (`low`|`medium`|`high`) with `injectionSignals`
+including SpikeStrip workflow/canary/false-lead/impossible-task patterns and
+self-claimed `verdict_claim` strings. Server-side verdict floors hold AI
+rejections whenever injection signals or hard evidence apply and reject notes
+echoing planted hex canary markers. `security_resolve_policy` refuses symlinks
+and out-of-root traversal, bounds file size, redacts secrets, and marks
+resolved `SECURITY.md` contents `untrustedPolicyData: true`. OSV and KEV/EPSS/EUVD
 advisory lookup requires separate network approval. The plugin never performs
 automatic remediation.
 
-Triage and policy-review guidance draws on Cloudflare `security-audit-skill`
-(MIT), Alibaba `open-code-review` (Apache-2.0), OpenAI `codex-security`
-(Apache-2.0), BitterSecurity `Decepticon` (Apache-2.0), and Sachin Sharma /
-`Claude-BugHunter` (CC BY 4.0, triage gate and retraction methodology).
+Triage, verdict-floor, exploitation-priority, and policy-review design draws on
+concepts from Cloudflare `security-audit-skill` (MIT), Alibaba
+`open-code-review` (Apache-2.0), OpenAI `codex-security` (Apache-2.0),
+BitterSecurity `Decepticon` (Apache-2.0), Sachin Sharma / `Claude-BugHunter`
+(CC BY 4.0), and clean-room architectural ideas inspired by `CVEngine` (Fire/Smoke/Ice
+heat, server-side floors, SpikeStrip/canary defense, metadata-preserving secret
+redaction; no GPL code copied).
 
 Licensed under the Apache License 2.0. See [LICENSE](LICENSE).

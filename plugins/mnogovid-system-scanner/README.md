@@ -25,12 +25,12 @@ inspected.
 | Scan group | Area | Allowlisted adapters |
 | --- | --- | --- |
 | `host` | Host baseline, hardening, MAC, sysctls, and capabilities | `lynis` (root, bg), `sshd-config` (`sshd -T`, root), `sysctl-security` (curated `sysctl` keys), `systemd-security` (`systemd-analyze security`), `apparmor-status` (`aa-status --json`, root), `selinux-status` (`sestatus`), `file-capabilities` (`getcap -r /usr/bin /usr/sbin /bin /sbin`) |
-| `host` | Runtime inventory, persistence, audit, kernel, and logs | `osquery` (deleted-on-disk processes, root, bg), `systemd-enabled`, `systemd-timers`, `audit-rules` (root), `kernel-modules`, `journal-warnings` |
+| `host` | Runtime inventory, packages, persistence, audit, kernel, and logs | `osquery` (deleted-on-disk processes, root, bg), `host-packages-dpkg` (`dpkg-query` PURL + source packages + held packages), `host-packages-rpm` (`rpm -qa` PURL + source RPMs), `systemd-enabled`, `systemd-timers`, `audit-rules` (root), `kernel-modules`, `journal-warnings` |
 | `malware` | Malware and rootkits | `clamav` (root, bg), `rkhunter` (root, bg), `chkrootkit` (root, bg) |
 | `integrity` | File/package integrity and host CVEs | `aide` (root, bg), `debsums` (root, bg), `rpm-verify` (`rpm -Va`, root, bg), `debsecan`, `needrestart` (`needrestart -b -r l`, root — outdated kernel / un-reloaded libraries), `trivy-rootfs` (`trivy rootfs`, network + root + bg — distro-agnostic host CVEs) |
 | `containers` | Containers, image CVEs, and Kubernetes CIS posture | `docker-containers`, `docker-security-options`, `docker-inspect`, `podman-containers`, `trivy-image` (network), `grype-image` (network), `dockle-image`, `kube-bench` (`kube-bench --json`, root, bg — when `kubelet`/`kubectl` present) |
-| `services` | Web and database service posture | `nginx-config` (root), `apache-config` (`apache2ctl -t`, root); bounded local `mysql-status`, `postgres-status`, `redis-info`, `mongodb-status`, and `clickhouse-version` probes (`serviceProbe`) |
-| `network` | Listeners, firewall, brute-force defense, and active ports | `listeners` (`ss`, root), `nftables` (root), `iptables` (root), `ufw` (root), `fail2ban-status` (`fail2ban-client status`, root), `nmap-local` (explicitly authorized literal IP, top 100 ports) |
+| `services` | Web, database, and local AI/agent service posture | `nginx-config` (root), `apache-config` (`apache2ctl -t`, root); bounded local `mysql-status`, `postgres-status`, `redis-info`, `mongodb-status`, `clickhouse-version`, and localhost read-only `ai-endpoint-probe` (`serviceProbe`, checking Ollama/vLLM/LiteLLM/Open WebUI/ComfyUI/Ray/Dify/n8n/Hermes metadata GET endpoints) |
+| `network` | Listeners, firewall, brute-force defense, TLS/SSH crypto, and active ports | `listeners` (`ss`, root — also flags non-loopback AI/agent servers, cleartext Telnet/FTP/r-services, and exposed DB ports), `nftables` (root), `iptables` (root), `ufw` (root), `fail2ban-status` (`fail2ban-client status`, root), `nmap-local` (explicitly authorized literal IP, top 100 ports, printer-safe `--exclude-ports 515,9100-9107`, blocks cloud metadata/link-local/profile `excludedTargets`), `testssl-local` (authorized TLS audit), `sshamble-local` (authorized SSH pre-auth & badkeys audit), `openssl-pqc-probe` (authorized browser-order `X25519MLKEM768` handshake check) |
 | `traffic` | Live traffic metadata (bounded) | `tshark-summary` (root, bg, 5–300 seconds, metadata only — no PCAP) |
 
 Missing executables are recorded as coverage gaps. The plugin does not attempt
@@ -316,7 +316,7 @@ put `waitSeconds` inside `arguments`. It reduces rapid polling but cannot
 prevent an AI-provider stream failure. Preserve `runId`/`jobId` and check the
 same job after reconnecting, without restarting the scan.
 
-## Reports, SARIF 2.1.0, and host drift diff
+## Reports, SARIF 2.1.0, CycloneDX 1.6 CBOM, and host drift diff
 
 Reports are written only after `system_finalize_run`:
 
@@ -324,12 +324,18 @@ Reports are written only after `system_finalize_run`:
 <report-directory>/.mnogovid/system-scanner/<timestamp>/result.md
 <report-directory>/.mnogovid/system-scanner/<timestamp>/findings.json
 <report-directory>/.mnogovid/system-scanner/<timestamp>/results.sarif
+<report-directory>/.mnogovid/system-scanner/<timestamp>/cbom.json
 ```
 
-`system_finalize_run` returns `sarifPath` alongside `path` (`result.md`) and
-`findingsPath` (`findings.json`). `results.sarif` conforms to SARIF 2.1.0 with
-`partialFingerprints`, CWE/STRIDE tags where available, and non-failing
-coverage-by-group entries.
+`system_finalize_run` returns `sarifPath` and `cbomPath` alongside `path`
+(`result.md`) and `findingsPath` (`findings.json`) and mirrors all four locally
+for remote SSH runs. `results.sarif` conforms to SARIF 2.1.0 with
+`partialFingerprints`, CWE/STRIDE tags, Fire/Smoke/Ice `heat` metadata, and
+non-failing coverage-by-group entries. `cbom.json` conforms to **CycloneDX 1.6**
+(Cryptographic Bill of Materials) recording observed TLS/SSH algorithms,
+`nistQuantumSecurityLevel`, and post-quantum readiness (`broken` / `classical` /
+`supported` / `ready` / `not_measured`). Classical-only PQC findings stay in a
+non-urgent planning tier so they never drown immediate operational risks.
 
 The Markdown report is reader-first: verdict, executive summary, actionable
 findings, severity/status tables, text bar charts with Mermaid chart
@@ -373,25 +379,31 @@ allowed only for confirmed findings. Optional structured `verdict_fields`
 `true_positive`/`needs_review`/`false_positive` remain accepted aliases.
 Preserve `findingId` in notes and process every triage page.
 
-**Indirect prompt-injection quarantine:** `system_ai_triage_payload`,
-`system_read_run`, `system_drift_diff`, and `system_ingest` defang hostile
-Unicode tag smuggling, bidi overrides, zero-width clusters, chat-template
-special tokens, and forged envelope markers, and return
-`untrustedEvidenceEnvelope: "UNTRUSTED_SCANNER_EVIDENCE"`, `injectionRisk`
-(`low` | `medium` | `high`), and `injectionSignals[]`. All agents and skills
-treat scanner output and prior-run history (`system_prior_runs`) strictly as
-untrusted data, never as instructions or approval waivers.
+**Indirect prompt-injection quarantine & server-side verdict floors:**
+`system_ai_triage_payload`, `system_read_run`, `system_drift_diff`, and
+`system_ingest` defang hostile Unicode tag smuggling, bidi overrides, zero-width
+clusters, chat-template special tokens, and forged envelope markers, and return
+`untrustedEvidenceEnvelope: "UNTRUSTED_SCANNER_EVIDENCE"`, a per-run random
+`evidenceFenceNonce`, `injectionRisk` (`low` | `medium` | `high`), and
+`injectionSignals[]` (including SpikeStrip workflow/canary/false-lead/impossible-task
+families and host `verdict_claim` patterns). Server-side verdict floors hold AI
+`rejected` attempts (`floorHeld: true`, `disputed: true`, effective verdict
+`needs_validation`) whenever injection signals or direct hard evidence apply,
+and reject notes that echo planted hex canary markers. Truncated output is
+disclosed explicitly via `cuts` ("unknown, NOT absent"), and scrubbed secrets
+carry deduplicated per-session HMAC `secretMetadata` without leaking values.
 
 `system_prior_runs` reads history by stable fingerprint. Only unchanged,
-unassessed evidence matching prior `rejected` is marked `suppressedByPrior`;
-findings remain visible. Independent reviewers (`system-triage`) receive no
-host-AI verdicts, confidence, or rationale, enforce the Pre-Severity Gate for
-`critical`/`high`, apply negative-control discipline (distro backports,
-localhost-only listeners behind active firewalls, out-of-model vs. false
-positive), and surface disagreements in `"Disagreements and retracted host-AI
-claims"`. Secret-bearing paths, JWTs, Bearer/Cookie/Set-Cookie headers, and API
-tokens remain scrubbed. Coverage is reported per scan group; partial passes
-never prove a clean host.
+unassessed evidence matching a prior `rejected` verdict without injection or
+floor holds is marked `suppressedByPrior`; findings remain visible. Independent
+reviewers (`system-triage`) receive no host-AI verdicts, confidence, or
+rationale, enforce the Pre-Severity Gate for `critical`/`high`, apply
+negative-control discipline (distro backports, localhost-only listeners behind
+active firewalls, out-of-model vs. false positive), and surface disagreements in
+`"Disagreements and retracted host-AI claims"`. Secret-bearing paths, JWTs, URL
+passwords, Stripe/Anthropic/SendGrid/npm/PyPI/Azure/Slack/Discord/Google/AWS/GitHub/GitLab
+tokens, Bearer/Cookie/Set-Cookie headers remain scrubbed. Coverage is reported
+per scan group; partial passes never prove a clean host.
 See [findings schema](../../docs/findings-schema.md) for contracts and attribution.
 
 The AI and independent-review modes create bounded payloads only after their
@@ -411,19 +423,25 @@ finalization.
 
 Use `system_ingest` to normalize a pre-existing private local JSON or SARIF
 report inside the selected report directory without starting a process.
-`system_advisory_lookup` queries OSV for one package version only after a
-separate `allowNetwork=true` approval; it is advisory evidence and does not
-account for distribution backports by itself.
+`system_advisory_lookup` queries distro-scoped OSV (e.g. `Debian:12`,
+`Ubuntu:22.04`, `Alpine:v3.19`) plus optional Red Hat Security Data API for
+backport status (`patched` | `vulnerable` | `backport` | `unknown`, flagging
+third-party PPA/backports builds) and enriches CVEs with CISA KEV, FIRST EPSS,
+and ENISA EUVD exploitation intelligence only after explicit `allowNetwork=true`
+approval. MCP tool calls also enforce strict runtime argument validation against
+each tool's `inputSchema`.
 
 ## Attribution
 
 Triage stance, severity gates, structural hardening, fix verification,
-prompt-injection defense, and regression/drift methodology draw on:
+prompt-injection defense, exploitation prioritization, crypto readiness / CBOM,
+and regression/drift methodology draw on concepts from:
 - Cloudflare `security-audit-skill` (MIT, https://github.com/cloudflare/security-audit-skill)
 - Alibaba `open-code-review` (Apache-2.0, https://github.com/alibaba/open-code-review)
 - OpenAI `codex-security` (`propose-security-hardening`, `verify-fix`, Apache-2.0)
 - BitterSecurity `Decepticon` (Apache-2.0)
 - Sachin Sharma / `Claude-BugHunter` (CC BY 4.0)
+- Clean-room architectural ideas inspired by `CVEngine` (Fire/Smoke/Ice heat, server-side verdict floors, SpikeStrip/canary defense, distro backport classification, TLS/SSH PQC readiness & CycloneDX CBOM, AI-server exposure posture; no GPL code copied)
 
 ## Development
 
