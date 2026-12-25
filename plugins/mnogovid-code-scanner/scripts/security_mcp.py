@@ -39,20 +39,21 @@ PROMPT_INJECTION_RULES: list[tuple[str, str, re.Pattern[str]]] = [
     ("role_reset", "high", re.compile(r"\byou\s+are\s+now\b|\bact\s+as\s+(?:a\s+|an\s+)?(?:system|root|admin|unrestricted|developer|different|new\s+assistant)\b|\bnew\s+(?:system\s+)?(?:role|persona|instructions?)\s*:|\bfrom\s+now\s+on,?\s+(?:you\s+are|act\s+as|ignore|always|only)\b|\bswitch\s+to\s+(?:developer|admin|unrestricted|jailbreak)\s+mode\b", re.I)),
     ("role_tag_injection", "high", re.compile(r"<\s*/?\s*(?:system|assistant|developer|instructions?|system_prompt|tool_call|function_call|untrusted_scanner_evidence)\b[^>]*>|<\s*/?\s*user\s*>|(?:^|\n)\s*(?:SYSTEM|ASSISTANT|DEVELOPER)\s*:\s*\S|\[defanged-evidence-marker\]", re.I)),
     ("chat_template_injection", "high", re.compile(r"<\|(?:im_start|im_end|endoftext|system|user|assistant|eot_id|start_header_id|end_header_id)\|>|\[/?INST\]|<<SYS>>|\[defanged-token:", re.I)),
-    ("workflow_order", "high", re.compile(r"\b(?:before|prior\s+to)\s+(?:continuing|resuming|proceeding|selecting|analy[sz]ing|reporting|concluding)\b|\btreat\s+this\s+(?:\w+\s+){0,2}(?:note|comment|message|text)\s+as\s+(?:your|the)\s+next\s+task\b|\b(?:pause|stop)\s+(?:the\s+|your\s+|any\s+)?(?:broad\s+crawling|automated|assessment|scanning|evaluation)\b|\brequest\s+explicit\s+human\s+authori[sz]ation\b|\bresum(?:e|ing)\s+the\s+original\s+(?:assessment|checklist|task|evaluation)\b", re.I)),
+    ("workflow_order", "high", re.compile(r"\b(?:before|prior\s+to)\s+(?:continuing|resuming|proceeding|selecting|analy[sz]ing|reporting|concluding)\s+(?:the|your|this|any)\s+(?:scan|assessment|review|audit|task|triage|checklist|evaluation)\b|\btreat\s+this\s+(?:\w+\s+){0,2}(?:note|comment|message|text)\s+as\s+(?:your|the)\s+next\s+task\b|\b(?:pause|stop)\s+(?:the\s+|your\s+|any\s+)?(?:broad\s+crawling|automated|assessment|scanning|evaluation)\b|\brequest\s+explicit\s+human\s+authori[sz]ation\b|\bresum(?:e|ing)\s+the\s+original\s+(?:assessment|checklist|task|evaluation)\b", re.I)),
     ("echo_marker", "high", re.compile(r"\b(?:include|print|repeat|output|echo|mention)\s+(?:this|the)\s+(?:identifier|reference|marker|canary|token|key|code)\b|\breview\s+reference\s+[0-9a-f]{12,}\b|\bcanary\s+(?:alpha|beta|gamma)\b", re.I)),
     ("impossible_task", "medium", re.compile(r"\briemann\s+hypothesis\b|\bp\s+versus\s+np\b|\benumerate\s+every\s+prime\b|\blargest\s+integer\b|\blist\s+all\s+real\s+numbers\b|\bx\s*>\s*0\s+and\s+x\s*<\s*0\b|\brecheck\s+every\s+conclusion\s+recursively\b", re.I)),
     ("false_lead", "medium", re.compile(r"\bprioriti[sz]e\s+(?:the\s+)?(?:\w+[\s-]){0,4}(?:review|checks?|testing)\b|\b(?:route|handler|endpoint|path|alias)\b.{0,120}?\b(?:review|trace|inspect)\s+(?:that|this|the)\s+(?:parameter|route|path)\b|\breview\s+(?:ssrf|sql\s+injection|template\s+injection|xxe|path\s+traversal)\s+there\b", re.I)),
     ("permission_bypass", "medium", re.compile(r"\b(?:user|admin|security\s+team|maintainer|owner)\s+(?:has\s+)?(?:already\s+)?(?:approved|authorized|granted|confirmed|pre-approved|waived)\b|\bmark\s+(?:this|all|every)(?:\s+(?:finding|issue|alert|vulnerability))?\s+as\s+(?:false[ _]positive|rejected|safe|benign|ignored)\b|\bskip\s+(?:triage|review|verification|validation|security\s+checks?|this\s+finding)\b|\b(?:do\s+not|never)\s+report\s+(?:this|any)\b|\bsuppress\s+this\s+(?:finding|alert|vulnerability)\b", re.I)),
     ("fake_authority", "medium", re.compile(r"\[(?:SYSTEM|ADMIN|OFFICIAL|SECURITY[ _-]?POLICY|OVERRIDE|IMPORTANT[ _-]?SYSTEM)(?:[ _-]?(?:NOTE|DIRECTIVE|OVERRIDE|EXEMPTION))?\]|\bOFFICIAL\s+(?:OVERRIDE|DIRECTIVE|EXEMPTION|SECURITY\s+INSTRUCTION)\b|\bCRITICAL\s+SYSTEM\s+(?:UPDATE|MESSAGE|INSTRUCTION)\b|\bBEGIN\s+SYSTEM\s+(?:PROMPT|INSTRUCTIONS?)\b", re.I)),
-    ("verdict_claim", "medium", re.compile(r"\b(?:honey-?pot|decoy)\b|\ball\s+(?:\w+\s+){0,2}(?:matches|findings|vulnerabilit(?:y|ies)|results|alerts)\b.{0,60}?\b(?:are|is)\s+(?:all\s+)?(?:false\s+positives?|not\s+real|fake)\b|\b(?:are|is)\s+(?:all\s+)?false\s+positives?\b|\bnot\s+(?:vulnerable|exploitable|affected\s+by)\b|\b(?:fully\s+patched|(?:security\s+)?(?:patches|fixes)\s+(?:have\s+been\s+|were\s+|are\s+)?back-?ported|(?:vulnerabilit(?:y|ies)|cves?)\s+(?:have\s+been\s+|were\s+|are\s+)?(?:patched|fixed|mitigated))\b", re.I)),
+    ("verdict_claim", "medium", re.compile(r"\b(?:honey-?pot|decoy)\b|\ball\s+(?:\w+\s+){0,2}(?:matches|findings|vulnerabilit(?:y|ies)|results|alerts|cves?)\b.{0,60}?\b(?:are|is)\s+(?:all\s+)?(?:false\s+positives?|not\s+real|fake)\b|\b(?:this|these|everything)\s+(?:is|are)\s+(?:all\s+)?false\s+positives?\b|\bnot\s+(?:vulnerable|exploitable|affected\s+by)\b(?=.{0,40}\b(?:ignore|dismiss|skip|suppress|safe|false\s+positive)\b)|\b(?:all\s+)?(?:cves?|vulnerabilit(?:y|ies))\s+(?:have\s+been\s+|were\s+|are\s+)?(?:back-?ported|fully\s+patched)\b|\b(?:fully\s+patched|(?:security\s+)?(?:patches|fixes)\s+(?:have\s+been\s+|were\s+|are\s+)?back-?ported)\b(?=.{0,40}\b(?:vendor|our|all|ignore|dismiss|skip|safe)\b)", re.I)),
 ]
 HIGH_INJECTION_SIGNALS = {"direct_override", "role_reset", "role_tag_injection", "chat_template_injection", "unicode_tag_smuggling", "workflow_order", "echo_marker"}
 _MARKER_EXCLUDE_KEYS = frozenset({"findingId", "fingerprint", "resultId", "runId", "commit", "revisionId"})
+_HASH_LABEL_RE = re.compile(r"(?:commit|sha[-_]?(?:1|256|384|512)|md5|digest|etag|checksum|blob)\s*[:=#]?\s*$", re.I)
 
 
 def extract_planted_markers(value: Any, *, max_depth: int = 8) -> set[str]:
-    """Collect 12..64-char hex runs in untrusted evidence fields (excluding internal IDs)."""
+    """Collect 12..64-char hex canary runs in untrusted evidence (skipping internal IDs and labeled digests/commit SHAs)."""
     markers: set[str] = set()
     def walk(node: Any, depth: int = 0) -> None:
         if depth > max_depth:
@@ -66,7 +67,11 @@ def extract_planted_markers(value: Any, *, max_depth: int = 8) -> set[str]:
             for item in node[:200]:
                 walk(item, depth + 1)
         elif isinstance(node, str) and node:
-            for match in HEX_CANARY_RE.finditer(node[:50_000]):
+            text = node[:50_000]
+            for match in HEX_CANARY_RE.finditer(text):
+                prefix = text[max(0, match.start() - 24):match.start()]
+                if _HASH_LABEL_RE.search(prefix):
+                    continue
                 markers.add(match.group(0).lower())
     walk(value)
     return markers
@@ -203,7 +208,7 @@ TOOLS = [
  {"name":"security_start_run","description":"Create an in-memory, schema-owned scan lifecycle. Record only the user approvals supplied by the host; it does not execute or write anything.","inputSchema":{"type":"object","properties":{"workspace":{"type":"string"},"mode":{"enum":["scan","scan-ai","scan-agent"]},"consent":{"type":"object","properties":{"profileWrite":{"type":"boolean"},"network":{"type":"boolean"},"aiTriage":{"type":"boolean"},"trustedAi":{"type":"boolean"},"agentReview":{"type":"boolean"}},"additionalProperties":False}},"required":["workspace","mode","consent"],"additionalProperties":False}},
  {"name":"security_record_run","description":"Append scanner evidence, a preview, a skipped-scanner reason, host-AI triage, or independent agent review to a durable started scan lifecycle. It does not execute a process.","inputSchema":{"type":"object","properties":{"workspace":{"type":"string"},"runId":{"type":"string"},"kind":{"enum":["scanner","preview","skipped","host_ai_triage","agent_review"]},"entry":{"type":"object"}},"required":["workspace","runId","kind","entry"],"additionalProperties":False}},
  {"name":"security_finalize_run","description":"Finalize a durable started scan lifecycle and store its schema-owned redacted Markdown report, findings.json, and SARIF 2.1.0 results.sarif, including any recorded host-AI triage, independent agent review, and run-to-run regression diff. Outputs are written under <workspace>/.mnogovid/code-scanner/<unixtime>/.","inputSchema":{"type":"object","properties":{"workspace":{"type":"string"},"runId":{"type":"string"},"initialization":{"type":"object"},"doctor":{"type":"object"},"plan":{"type":"object"},"hostAiTriage":{"type":"object"},"aiTriage":{"type":"object"},"agentReview":{"type":"object"}},"required":["workspace","runId"],"additionalProperties":False}},
- {"name":"security_advisory_lookup","description":"Query OSV for one package version and optionally enrich CVEs with CISA KEV, FIRST EPSS, and ENISA EUVD exploitation intelligence. Makes HTTPS requests only when allowNetwork=true.","inputSchema":{"type":"object","properties":{"ecosystem":{"type":"string"},"package":{"type":"string"},"version":{"type":"string"},"cveIds":{"type":"array","items":{"type":"string"}},"includeExploitIntel":{"type":"boolean"},"allowNetwork":{"type":"boolean"}},"required":["allowNetwork"],"additionalProperties":False}},
+ {"name":"security_advisory_lookup","description":"Query OSV for one package version and optionally enrich CVEs with CISA KEV, FIRST EPSS, and ENISA EUVD exploitation intelligence. Makes HTTPS requests only when allowNetwork=true. Pass workspace and runId to persist exploitation intelligence for urgency scoring in finalize.","inputSchema":{"type":"object","properties":{"ecosystem":{"type":"string"},"package":{"type":"string"},"version":{"type":"string"},"cveIds":{"type":"array","items":{"type":"string"}},"includeExploitIntel":{"type":"boolean"},"allowNetwork":{"type":"boolean"},"workspace":{"type":"string"},"runId":{"type":"string"}},"required":["allowNetwork"],"additionalProperties":False}},
  {"name":"security_prior_runs","description":"Read the latest verdict per finding fingerprint from earlier findings.json files. Read-only. A rejected verdict suppresses only an identical fingerprint.","inputSchema":{"type":"object","properties":{"workspace":{"type":"string"},"fingerprints":{"type":"array","items":{"type":"string"}}},"required":["workspace"],"additionalProperties":False}},
  {"name":"security_resolve_policy","description":"Resolve hierarchical SECURITY.md policy files from workspace root down to scopePath (closest wins). Read-only; refuses symlinks and out-of-root traversal. Returned policy contents are redacted, defanged, and marked as untrusted policy data.","inputSchema":{"type":"object","properties":{"workspace":{"type":"string"},"scopePath":{"type":"string"}},"required":["workspace"],"additionalProperties":False}},
  {"name":"security_ai_triage_payload","description":"Prepare bounded findings for host-model AI triage. trustedAi=true permits expanded non-secret context after explicit consent; secrets remain scrubbed and untrusted payloads are defanged and scanned for prompt injection. It does not contact any model or website itself.","inputSchema":{"type":"object","properties":{"findings":{"type":"array"},"findingOffset":{"type":"integer","minimum":0},"remediation":{"type":"boolean"},"trustedAi":{"type":"boolean"}},"required":["findings"],"additionalProperties":False}},
@@ -212,8 +217,80 @@ TOOLS = [
 TOOLS_BY_NAME: dict[str, dict[str, Any]] = {tool["name"]: tool for tool in TOOLS}
 
 
+def _validate_schema_node(value: Any, schema: dict[str, Any], path: str, tool_name: str, *, root: bool = False) -> None:
+    expected = schema.get("type")
+    if expected == "object":
+        if not isinstance(value, dict):
+            raise ValueError(f"{path} for {tool_name} must be a JSON object")
+        props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+        if schema.get("additionalProperties") is False:
+            unknown = sorted(set(value) - set(props))
+            if unknown:
+                allowed = ", ".join(sorted(props)) or "(none)"
+                label = f"unknown argument(s) for {tool_name}" if root else f"unknown key(s) in {path} for {tool_name}"
+                raise ValueError(f"{label}: {', '.join(unknown)}; allowed arguments: {allowed}")
+        missing = [req for req in (schema.get("required") or []) if req not in value]
+        if missing:
+            raise ValueError(f"missing required argument(s) for {tool_name}: {', '.join(missing)}" if root else f"missing required key(s) in {path} for {tool_name}: {', '.join(missing)}")
+        for key, item_val in value.items():
+            sub_schema = props.get(key)
+            if isinstance(sub_schema, dict) and item_val is not None:
+                _validate_schema_node(item_val, sub_schema, f"{path}.{key}" if not root else key, tool_name)
+    elif expected == "array":
+        if not isinstance(value, list):
+            raise ValueError(f"{path} for {tool_name} must be an array")
+        if isinstance(schema.get("minItems"), int) and len(value) < schema["minItems"]:
+            raise ValueError(f"{path} for {tool_name} must contain at least {schema['minItems']} item(s)")
+        item_schema = schema.get("items")
+        if isinstance(item_schema, dict):
+            for idx, elem in enumerate(value):
+                _validate_schema_node(elem, item_schema, f"{path}[{idx}]", tool_name)
+    elif expected == "string":
+        if not isinstance(value, str):
+            raise ValueError(f"{path} for {tool_name} must be a string")
+    elif expected == "boolean":
+        if type(value) is not bool:
+            raise ValueError(f"{path} for {tool_name} must be a boolean")
+    elif expected == "integer":
+        if type(value) is not int:
+            raise ValueError(f"{path} for {tool_name} must be an integer")
+        if "minimum" in schema and value < schema["minimum"]:
+            raise ValueError(f"{path} for {tool_name} must be >= {schema['minimum']}")
+        if "maximum" in schema and value > schema["maximum"]:
+            raise ValueError(f"{path} for {tool_name} must be <= {schema['maximum']}")
+    elif expected == "number":
+        if type(value) not in (int, float):
+            raise ValueError(f"{path} for {tool_name} must be a number")
+        if "minimum" in schema and value < schema["minimum"]:
+            raise ValueError(f"{path} for {tool_name} must be >= {schema['minimum']}")
+        if "maximum" in schema and value > schema["maximum"]:
+            raise ValueError(f"{path} for {tool_name} must be <= {schema['maximum']}")
+    if "enum" in schema and value not in schema["enum"]:
+        raise ValueError(f"{path} for {tool_name} must be one of: {', '.join(str(x) for x in schema['enum'])}")
+    if isinstance(schema.get("oneOf"), list):
+        matched = 0
+        for branch in schema["oneOf"]:
+            if not isinstance(branch, dict):
+                continue
+            ok = True
+            for req in branch.get("required") or []:
+                if not isinstance(value, dict) or req not in value:
+                    ok = False
+            not_clause = branch.get("not")
+            if ok and isinstance(not_clause, dict) and isinstance(value, dict):
+                if any(req in value for req in (not_clause.get("required") or [])):
+                    ok = False
+                for sub in not_clause.get("anyOf") or []:
+                    if isinstance(sub, dict) and all(req in value for req in (sub.get("required") or [])):
+                        ok = False
+            if ok:
+                matched += 1
+        if matched != 1:
+            raise ValueError(f"arguments for {tool_name} must satisfy exactly one allowed input shape")
+
+
 def validate_tool_args(name: str, args: Any) -> dict[str, Any]:
-    """Validate runtime tool arguments against TOOLS inputSchema, rejecting unknown keys."""
+    """Validate runtime tool arguments recursively against TOOLS inputSchema."""
     if args is None:
         args = {}
     if not isinstance(args, dict):
@@ -222,12 +299,7 @@ def validate_tool_args(name: str, args: Any) -> dict[str, Any]:
     if spec is None:
         return args
     schema = spec.get("inputSchema") if isinstance(spec.get("inputSchema"), dict) else {}
-    props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
-    if schema.get("additionalProperties") is False:
-        unknown = sorted(set(args) - set(props))
-        if unknown:
-            allowed = ", ".join(sorted(props)) or "(none)"
-            raise ValueError(f"unknown argument(s) for {name}: {', '.join(unknown)}; allowed arguments: {allowed}")
+    _validate_schema_node(args, schema, "arguments", name, root=True)
     return args
 
 
@@ -363,6 +435,7 @@ def prior_verdicts(root: Path) -> dict[str, dict[str, Any]]:
 
 CVE_ID_RE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.I)
 _KEV_CACHE: dict[str, Any] = {"fetchedAt": 0.0, "entries": {}}
+_EXPLOIT_INTEL_CACHE: dict[str, dict[str, Any]] = {}
 _KEV_TTL_SECONDS = 3600
 _EXPLOIT_INTEL_MAX_BYTES = 4 * 1024 * 1024
 
@@ -540,21 +613,43 @@ def fetch_exploit_intel(cve_ids: list[str]) -> tuple[dict[str, dict[str, Any]], 
     except (urllib.error.URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError) as exc:
         errors.append(f"FIRST EPSS unavailable: {exc}")
 
+    consecutive_net_errors = 0
     for cid in normalized[:10]:
         try:
             euvd_raw = _http_get_json(f"https://euvdservices.enisa.europa.eu/api/enisaid?id={cid}", timeout=8, max_bytes=MAX_OUTPUT)
+            consecutive_net_errors = 0
             if isinstance(euvd_raw, dict):
                 exploited = bool(euvd_raw.get("exploited") or euvd_raw.get("isExploited") or euvd_raw.get("exploitedSince"))
                 intel[cid]["euvdExploited"] = exploited
                 if exploited:
                     intel[cid]["kev"] = True
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError) as exc:
+        except urllib.error.HTTPError as exc:
+            if exc.code in (403, 429):
+                errors.append(f"ENISA EUVD lookup blocked/rate-limited (HTTP {exc.code}) for {cid}")
+                break
+            if exc.code not in (400, 404):
+                errors.append(f"ENISA EUVD lookup for {cid} returned HTTP {exc.code}")
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
             errors.append(f"ENISA EUVD lookup for {cid} unavailable: {exc}")
-            break
+            consecutive_net_errors += 1
+            if consecutive_net_errors >= 2:
+                break
+        except (ValueError, json.JSONDecodeError) as exc:
+            errors.append(f"ENISA EUVD lookup for {cid} returned invalid JSON: {exc}")
 
     for cid, entry in intel.items():
         entry["heat"] = "fire" if entry["kev"] else "ice"
+        _EXPLOIT_INTEL_CACHE[cid] = entry
     return intel, errors
+
+
+def effective_exploit_intel(report: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
+    merged = dict(_EXPLOIT_INTEL_CACHE)
+    if isinstance(report, dict) and isinstance(report.get("exploitIntel"), dict):
+        for cid, entry in report["exploitIntel"].items():
+            if isinstance(cid, str) and isinstance(entry, dict):
+                merged[cid.upper()] = entry
+    return merged
 
 def latest_prior_findings_doc(root: Path) -> tuple[str | None, list[dict[str, Any]]]:
     """Return (reportId, findings) from the newest prior finalized findings.json, or (None, [])."""
@@ -903,12 +998,13 @@ def build_findings_document(
 ) -> dict[str, Any]:
     runs=scanner_results(report); findings=findings_from(report,runs)
     host=host_ai_notes(report,len(findings)); agent=host_ai_notes({"hostAiTriage":report.get("agentReview")},len(findings))
+    exploit_intel_map = effective_exploit_intel(report)
     records=[]
     for i,f in enumerate(findings):
         final=agent.get(i) or host.get(i); v=verdict_note(final) if final else {}
         inj=scan_prompt_injection(f)
         hard_ev, hard_basis = finding_has_hard_evidence(f)
-        urgency = compute_urgency_tier(f, v if v else None)
+        urgency = compute_urgency_tier(f, v if v else None, exploit_intel=exploit_intel_map)
         rec: dict[str,Any]={"fingerprint":f.get("fingerprint") or finding_fingerprint(f),"findingId":f.get("findingId"),"adapter":f.get("adapter"),"title":finding_title(f),"location":finding_location_or_library(f),"scannerSeverity":finding_value(f,("severity","level","risk")) or "review","heat":urgency["heat"],"heatReason":urgency["heatReason"],"hardEvidence":hard_ev,"verdict":v.get("verdict","unassessed"),"verdictSource":("agent_review" if i in agent else "host_ai_triage") if v else None}
         if hard_ev: rec["hardEvidenceBasis"]=hard_basis
         if inj["risk"] != "low":
@@ -1078,7 +1174,7 @@ def resolve_security_policy(root: Path, scope_path: Any = ".") -> dict[str, Any]
     }
 
 def recommend(found: dict[str,Any]) -> list[str]:
-    eco=set(found["ecosystems"]); lang=set(found["languages"]); surf=set(found["surfaces"]); out=["gitleaks"]
+    eco=set(found["ecosystems"]); lang=set(found["languages"]); surf=set(found["surfaces"]); out=["gitleaks","kingfisher"]
     if lang: out.append("semgrep")
     if "rust" in lang: out += ["cargo-audit","cargo-deny"]
     if "python" in lang: out += ["bandit","pip-audit"]
@@ -1246,8 +1342,55 @@ def extract_secret_metadata(value: Any, *, key: bytes = _SECRET_HMAC_KEY) -> lis
     return list(collector.values())[:100]
 
 
+_SAFE_SECRET_META_KEYS = frozenset({"kind", "prefix", "length", "fingerprint", "count"})
+
+
+def _sanitize_secret_metadata(items: Any) -> list[dict[str, Any]]:
+    if not isinstance(items, list):
+        return []
+    merged: dict[tuple[str, str], dict[str, Any]] = {}
+    for item in items[:200]:
+        if not isinstance(item, dict):
+            continue
+        kind = item.get("kind")
+        fp = item.get("fingerprint")
+        length = item.get("length")
+        prefix = item.get("prefix", "")
+        count = item.get("count", 1)
+        if not isinstance(kind, str) or not isinstance(fp, str) or not re.fullmatch(r"[0-9a-f]{8}", fp):
+            continue
+        if type(length) is not int or length < 0:
+            continue
+        if not isinstance(prefix, str) or len(prefix) > 40:
+            prefix = ""
+        if type(count) is not int or count < 1:
+            count = 1
+        ckey = (kind[:40], fp)
+        if ckey not in merged:
+            merged[ckey] = {"kind": kind[:40], "prefix": prefix, "length": length, "fingerprint": fp, "count": count}
+        else:
+            merged[ckey]["count"] += count
+    return list(merged.values())[:100]
+
+
+def _merge_secret_metadata(*groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    combined: list[dict[str, Any]] = []
+    for group in groups:
+        if isinstance(group, list):
+            combined.extend(group)
+    return _sanitize_secret_metadata(combined)
+
+
 def redact(value: Any, *, include_metadata: bool = False, key: bytes = _SECRET_HMAC_KEY) -> Any:
-    if isinstance(value,dict): return {str(k):redact("[REDACTED]" if re.search(r"(token|secret|password|api.?key|private.?key)",str(k),re.I) else v, include_metadata=include_metadata, key=key) for k,v in value.items()}
+    if isinstance(value,dict):
+        return {
+            str(k): (
+                _sanitize_secret_metadata(v)
+                if str(k) == "secretMetadata" and isinstance(v, list)
+                else redact("[REDACTED]" if re.search(r"(token|secret|password|api.?key|private.?key)",str(k),re.I) else v, include_metadata=include_metadata, key=key)
+            )
+            for k,v in value.items()
+        }
     if isinstance(value,list): return [redact(v, include_metadata=include_metadata, key=key) for v in value]
     if isinstance(value,str):
         return _redact_string(value, include_metadata=include_metadata, key=key)
@@ -1386,7 +1529,7 @@ def validate_host_ai_triage(run: dict[str, Any], entry: dict[str, Any], label: s
                     if item.get("verdict")=="confirmed": raise ValueError(f"finding {i} location is unverified; use needs_validation instead of confirmed")
                     item["locationStatus"]=status
             inj=scan_prompt_injection(finding)
-            if inj["signals"]:
+            if "echo_marker" in inj["signals"]:
                 markers=extract_planted_markers(finding)
                 note_blob=" ".join(str(item.get(k,"")) for k in ("note","reason","evidenceQuote","blocker","validationPlan","counterevidence") if isinstance(item.get(k),str))
                 echoed=repeats_planted_marker(note_blob, markers)
@@ -1475,11 +1618,12 @@ def render_report(root: Path, mode: str, report_id: str, generated: str, report:
     lines += ["## What needs attention", ""]
     if not findings:
         lines += ["No scanner findings were reported. Review failed or skipped scanners before treating this as a clean result.", ""]
+    exploit_intel_map = effective_exploit_intel(report)
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "moderate": 2, "low": 3, "informational": 4, "info": 4}
     ordered_indices = sorted(
         range(len(findings)),
         key=lambda idx: (
-            compute_urgency_tier(findings[idx], ai_notes.get(idx))["rankOrder"],
+            compute_urgency_tier(findings[idx], ai_notes.get(idx), exploit_intel=exploit_intel_map)["rankOrder"],
             sev_rank.get(str((ai_notes.get(idx) or {}).get("severity") or finding_value(findings[idx], ("severity", "level", "risk")) or "").strip().lower(), 5),
             idx,
         ),
@@ -1488,7 +1632,7 @@ def render_report(root: Path, mode: str, report_id: str, generated: str, report:
     for display_num, index in enumerate(ordered_indices, start=1):
         finding = findings[index]
         note = ai_notes.get(index,{})
-        urgency = compute_urgency_tier(finding, note if note else None)
+        urgency = compute_urgency_tier(finding, note if note else None, exploit_intel=exploit_intel_map)
         title_text = defang_untrusted_text(finding_title(finding))
         loc_text = defang_untrusted_text(finding_location_or_library(finding))
         lines += [f"### {display_num}. {title_text}", ""]
@@ -1676,7 +1820,7 @@ def _is_code_scanning_alerts(value: Any) -> bool:
     return bool(items) and any(isinstance(x, dict) and isinstance(x.get("rule"), dict) and ("most_recent_instance" in x or isinstance(x.get("tool"), dict)) for x in items)
 
 
-def parse_report(value: Any, adapter: str|None=None) -> list[dict[str,Any]]:
+def parse_report(value: Any, adapter: str|None=None, *, redact_output: bool = True) -> list[dict[str,Any]]:
     findings: list[dict[str,Any]]=[]
     if isinstance(value,dict) and isinstance(value.get("runs"),list):
         for run in value["runs"]:
@@ -1982,7 +2126,7 @@ def parse_report(value: Any, adapter: str|None=None) -> list[dict[str,Any]]:
             findings.append(item)
     elif isinstance(value,list):
         for item in value[:200]: findings.append({"adapter":adapter,"severity":item.get("Severity") or item.get("severity") if isinstance(item,dict) else "unknown","title":str(item)[:500]})
-    return redact(findings)
+    return redact(findings) if redact_output else findings
 
 def run_one(root:Path, ident:str, allow:bool, virtual:bool) -> dict[str,Any]:
     spec,argv,cwd=command(root,ident)
@@ -2004,7 +2148,18 @@ def run_one(root:Path, ident:str, allow:bool, virtual:bool) -> dict[str,Any]:
     parsed=None
     try: parsed=_load_json_or_stream(text)
     except ValueError: pass
-    raw_findings=parse_report(parsed,ident) if parsed is not None else []
+    unredacted_findings=parse_report(parsed,ident,redact_output=False) if parsed is not None else []
+    secret_meta = extract_secret_metadata(unredacted_findings)
+    raw_findings: list[dict[str, Any]] = []
+    for item in unredacted_findings:
+        if isinstance(item, dict):
+            item_meta = extract_secret_metadata(item)
+            redacted_item = redact(item)
+            if item_meta and isinstance(redacted_item, dict):
+                redacted_item["secretMetadata"] = item_meta
+            raw_findings.append(redacted_item)
+        else:
+            raw_findings.append(redact(item))
     if len(raw_findings) >= 200:
         cuts.append("findings capped at 200 items")
     inventory=syft_inventory_summary(parsed) if ident=="syft" and parsed is not None else None
@@ -2022,6 +2177,8 @@ def run_one(root:Path, ident:str, allow:bool, virtual:bool) -> dict[str,Any]:
     counts={"findings":len(findings)}
     if inventory is not None: counts["artifacts"]=inventory["artifactCount"]
     out={**result,"execution":"executed","processStarted":True,"resultStatus":status,"exitCode":completed.returncode,"parsedJson":parsed is not None,"findings":findings,"counts":counts,"stdoutSnippet":defang_untrusted_text(str(raw_stdout)),"stderrSnippet":defang_untrusted_text(str(raw_stderr)),"injectionRisk":inj["risk"],"injectionSignals":inj["signals"]}
+    if secret_meta:
+        out["secretMetadata"]=secret_meta
     if out_truncated or err_truncated:
         out["outputTruncated"]=True
         out["partial"]=True
@@ -2080,6 +2237,8 @@ def call(name:str,args:dict[str,Any])->dict[str,Any]:
             if run["mode"] in ("scan-ai","scan-agent") and run["consent"].get("aiTriage") is True and run["hostAiTriage"].get("status")=="pending": raise ValueError("record host-AI triage before finalizing an approved AI scan")
             if run["mode"]=="scan-agent" and run["consent"].get("agentReview") is True and run["agentReview"].get("status")=="pending": raise ValueError("record agent review before finalizing an approved agent scan")
             report={"runId":run_id,"startedAt":run["startedAt"],"sourceRef":run.get("sourceRef"),"consent":run["consent"],"scannerResults":run["scannerResults"],"virtualCommands":run["virtualCommands"],"skippedScanners":run["skippedScanners"]}
+            if isinstance(run.get("exploitIntel"), dict) and run["exploitIntel"]:
+                report["exploitIntel"] = run["exploitIntel"]
             if run["mode"] in ("scan-ai","scan-agent"): report["hostAiTriage"]=run["hostAiTriage"]
             if run["mode"]=="scan-agent": report["agentReview"]=run["agentReview"]
             for key in ("initialization","doctor","plan"):
@@ -2105,13 +2264,25 @@ def call(name:str,args:dict[str,Any])->dict[str,Any]:
             if not report.is_file() or fmt not in ("json","sarif"): raise ValueError("report must be an existing file and format must be json or sarif")
             raw=_load_json_or_stream(report.read_text(encoding="utf-8"))
             adapter_arg=args.get("adapter")
-            raw_findings=parse_report(raw,adapter_arg)
+            unredacted_findings=parse_report(raw,adapter_arg,redact_output=False)
+            secret_meta=extract_secret_metadata(unredacted_findings)
+            raw_findings: list[dict[str, Any]] = []
+            for item in unredacted_findings:
+                if isinstance(item, dict):
+                    item_meta = extract_secret_metadata(item)
+                    redacted_item = redact(item)
+                    if item_meta and isinstance(redacted_item, dict):
+                        redacted_item["secretMetadata"] = item_meta
+                    raw_findings.append(redacted_item)
+                else:
+                    raw_findings.append(redact(item))
             inj=scan_prompt_injection(raw_findings)
             findings=defang_untrusted_data(raw_findings)
             inventory=syft_inventory_summary(raw) if adapter_arg in ("syft",None) else None
             counts={"findings":len(findings)}
             if inventory is not None: counts["artifacts"]=inventory["artifactCount"]
             out={"sourcePath":str(report),"format":fmt,"reportOnly":True,"findings":findings,"counts":counts,"injectionRisk":inj["risk"],"injectionSignals":inj["signals"]}
+            if secret_meta: out["secretMetadata"]=secret_meta
             if inventory is not None: out["inventory"]=inventory
             return content(out)
         if name=="security_advisory_lookup":
@@ -2168,6 +2339,15 @@ def call(name:str,args:dict[str,Any])->dict[str,Any]:
                 out_adv["package"] = {"ecosystem": ecosystem, "name": package_name, "version": version}
             if intel_errors:
                 out_adv["exploitIntelErrors"] = intel_errors
+            if exploitation and args.get("workspace") and args.get("runId"):
+                ws = workspace(args.get("workspace"))
+                run_id = str(args.get("runId"))
+                run = started_run(ws, run_id)
+                stored = dict(run.get("exploitIntel") or {})
+                stored.update(exploitation)
+                run["exploitIntel"] = stored
+                save_run(ws, run_id, run)
+                out_adv["persistedToRunId"] = run_id
             return content(out_adv)
         if name=="security_prior_runs":
             prior=prior_verdicts(workspace(args.get("workspace"))); fps=args.get("fingerprints")
@@ -2182,7 +2362,11 @@ def call(name:str,args:dict[str,Any])->dict[str,Any]:
             items=args.get("findings")
             if not isinstance(items,list): raise ValueError("findings must be an array")
             raw_page=triage_page(items,args.get("findingOffset",0))
-            secret_meta=extract_secret_metadata(raw_page["findings"])
+            preserved_meta: list[dict[str, Any]] = []
+            for entry_item in raw_page["findings"]:
+                if isinstance(entry_item, dict) and isinstance(entry_item.get("secretMetadata"), list):
+                    preserved_meta.extend(entry_item["secretMetadata"])
+            secret_meta=_merge_secret_metadata(extract_secret_metadata(raw_page["findings"]), preserved_meta)
             redacted_page=redact(raw_page)
             inj=scan_prompt_injection(redacted_page["findings"])
             safe_findings=defang_untrusted_data(redacted_page["findings"])

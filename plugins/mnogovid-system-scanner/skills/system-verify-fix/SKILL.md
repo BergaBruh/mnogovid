@@ -34,7 +34,9 @@ Every verification check retains the full Mnogovid consent contract:
    `network` (only if re-verifying with `trivy-rootfs`, `trivy-image`,
    `grype-image`, or `system_advisory_lookup`), `serviceProbe` (for local
    database probes), or `activeNetwork` (only for explicitly authorized
-   `nmap-local`).
+   `nmap-local`, `testssl-local`, `sshamble-local`, or `openssl-pqc-probe`;
+   metadata, link-local, printer ports, and profile `excludedTargets` remain
+   blocked).
 4. **Per-command approval:** Preview every adapter with `system_virtual_run`,
    record the preview with `system_record_run`, and run `system_run` only after
    explicit per-command approval of its exact argv.
@@ -83,7 +85,7 @@ Select the smallest allowlisted runtime adapter(s) that prove effective state:
 5. Inspect saved outputs via `system_read_run` and compare against the prior
    baseline with `system_drift_diff(reportDirectory, runId, baselineReportId?)`.
 6. Finalize once with `system_finalize_run` (emitting `result.md`,
-   `findings.json`, and `results.sarif`).
+   `findings.json`, `results.sarif`, and `cbom.json`).
 7. Return one verification verdict per targeted prior finding:
    - **`fixed`:** the relevant live runtime adapter completed cleanly, the prior
      fingerprint is absent from `findingsDelta.persistingFindings` (or appears in

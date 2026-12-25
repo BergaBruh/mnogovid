@@ -49,26 +49,31 @@ treated as project source.
 6. Obtain a distinct confirmation for each `security_run`. Pass the active
    `runId`; a network scanner needs both recorded network consent and approval
    for that exact preview. Record results and skips via `security_record_run`.
-   Normalized findings cover all allowlisted adapters (with `syft` reporting an
-   SBOM inventory summary without false vulnerabilities) as well as SARIF,
-   GitHub Dependabot JSON, and GitHub Code Scanning JSON imports via
-   `security_ingest`.
+   Normalized findings cover all allowlisted adapters (including offline
+   `kingfisher` recommended alongside `gitleaks`, opt-in network-consented
+   `kingfisher-validate`, and `syft` reporting an SBOM inventory summary without
+   false vulnerabilities) as well as SARIF, GitHub Dependabot JSON, and GitHub
+   Code Scanning JSON imports via `security_ingest`.
 7. Call `security_finalize_run`; it validates the lifecycle-owned report shape
    and writes `result.md`, `findings.json`, and `results.sarif` (SARIF 2.1.0
-   with git provenance, `partialFingerprints`, CWE/STRIDE rule tags, and
-   non-failing coverage entries; path returned as `sarifPath`) in
+   with git provenance, `partialFingerprints`, CWE/STRIDE rule tags,
+   Fire/Smoke/Ice `heat`, `floorHeld` metadata, and non-failing coverage
+   entries; path returned as `sarifPath`) in
    `<workspace>/.mnogovid/code-scanner/<unixtime>/`.
 
 ## Outputs
 
 The report bundle (`result.md`, `findings.json`, and `results.sarif`) contains
-scanner status, per-scanner findings, a `"Changes since previous run"`
-regression diff (`newFindings`, `resolvedFindings`, `persistingFindings` against
-the latest prior `findings.json`), coverage gaps, skipped-scanner reasons, and
-surgically redacted evidence (masking Bearer/Authorization headers, cookies,
-JWTs, GitHub/GitLab/Slack/AWS/Google/`sk-` tokens, PEM blocks, and
-secret-bearing paths while preserving surrounding diagnostics). It does not
-contain host-model reasoning, AI triage, automatic remediation, or raw secrets.
+scanner status, per-scanner findings with Fire/Smoke/Ice urgency tiers (`heat`),
+a `"Changes since previous run"` regression diff (`newFindings`,
+`resolvedFindings`, `persistingFindings` against the latest prior
+`findings.json`), coverage gaps, skipped-scanner reasons, explicit `cuts`
+truncation notices, preserved non-secret `secretMetadata`, and surgically
+redacted evidence (masking Bearer/Authorization headers, cookies, URL
+passwords, JWTs, GitHub/GitLab/Slack/Discord/Stripe/Anthropic/SendGrid/Mailgun/
+Twilio/npm/PyPI/AWS/Azure/Google/`sk-` tokens, PEM blocks, and secret-bearing
+paths while preserving surrounding diagnostics). It does not contain host-model
+reasoning, AI triage, automatic remediation, or raw secrets.
 
 ## Boundaries
 

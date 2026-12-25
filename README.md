@@ -38,7 +38,8 @@ adapters plus AI triage, or adapters plus AI triage and independent review.
 
 The plugin discovers a workspace, selects relevant allowlisted scanner CLIs,
 previews commands, and runs only the scanners the user explicitly approves.
-Every completed workflow produces a redacted Markdown report at:
+Every completed workflow produces a redacted report bundle (`result.md`,
+`findings.json`, and SARIF 2.1.0 `results.sarif`) at:
 
 ```text
 <project>/.mnogovid/code-scanner/<unixtime>/result.md
@@ -47,11 +48,21 @@ Every completed workflow produces a redacted Markdown report at:
 `mnogovid-system-scanner` is the corresponding host-level plugin. It uses an
 explicitly selected, private report directory; previews every fixed argv; and
 requires separate approvals for each scanner, active probing of one authorized
-IP, and bounded packet-metadata capture. Its report path is:
+IP, and bounded packet-metadata capture. Its report bundle (`result.md`,
+`findings.json`, `results.sarif`, and CycloneDX 1.6 `cbom.json`) is written to:
 
 ```text
 <report-directory>/.mnogovid/system-scanner/<unixtime>/result.md
 ```
+
+Findings carry deterministic **Fire / Smoke / Ice** urgency tiers (`heat`),
+server-side verdict floors (`floorHeld` on prompt-injection, `verdict_claim`, or
+hard evidence), per-run `evidenceFenceNonce` quarantine fences, explicit `cuts`
+for truncated/withheld output, and deduplicated per-session HMAC
+`secretMetadata` without exposing raw secrets. Network-consented advisory
+lookups enrich CVEs with CISA KEV, FIRST EPSS, ENISA EUVD, and (for hosts)
+distro-scoped backport checks. See
+[`docs/findings-schema.md`](docs/findings-schema.md) for artifact contracts.
 
 | Component | Responsibility | Explicitly does not do |
 | --- | --- | --- |
@@ -77,9 +88,12 @@ scanner databases, and traffic capture are additional independent consents. It
 never installs a tool, prompts for a sudo password, applies a fix, or writes a packet-capture
 file.
 
-Scanner commands use an allowlist and argv execution without a shell. Network
-permission is a policy gate, not operating-system egress isolation. Reports
-redact secret-like fields before they are written.
+Scanner commands use an allowlist and argv execution without a shell, and MCP
+tool calls validate arguments recursively against `inputSchema`. Active system
+probes block cloud metadata, link-local, raw printer ports, and profile
+`excludedTargets` do-not-scan entries. Network permission is a policy gate, not
+operating-system egress isolation. Reports redact secret-like fields before they
+are written.
 
 ## Install
 

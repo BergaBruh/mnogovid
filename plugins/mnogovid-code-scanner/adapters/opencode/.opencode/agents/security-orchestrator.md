@@ -37,13 +37,15 @@ process; standard scanner exclusions still apply.
    For a network scanner, require recorded network consent and run approval.
 7. Record completed, failed, unavailable, and declined scanners with their
    reasons, preserving only normalized/redacted findings (all allowlisted
-   adapters plus SARIF, GitHub Dependabot JSON, and GitHub Code Scanning JSON
-   imports via `security_ingest`, with surgical secret masking for tokens,
-   authorization headers, cookies, JWTs, PEM blocks, and secret-bearing paths).
+   adapters including offline `kingfisher` and opt-in network-consented
+   `kingfisher-validate`, plus SARIF, GitHub Dependabot JSON, and GitHub Code
+   Scanning JSON imports via `security_ingest`, with surgical secret masking,
+   preserved non-secret `secretMetadata`, and explicit `cuts` truncation notices).
 8. Call `security_finalize_run` for the started `scan` lifecycle before
    returning. Finalization writes `result.md`, `findings.json`, and
    `results.sarif` (SARIF 2.1.0 with git provenance, `partialFingerprints`,
-   CWE/STRIDE tags, and non-failing coverage entries; returned as `sarifPath`)
+   CWE/STRIDE tags, Fire/Smoke/Ice `heat`, `floorHeld` metadata, and
+   non-failing coverage entries; returned as `sarifPath`)
    in `<workspace>/.mnogovid/code-scanner/<unixtime>/`, including the
    `"Changes since previous run"` regression diff (`newFindings`,
    `resolvedFindings`, `persistingFindings`).

@@ -169,7 +169,7 @@ key, finds a Python 3 executable (`python3`, `python`, or a common absolute
 path). The non-interactive probe adds `$HOME/.local/bin`, `/usr/local/bin`,
 `/usr/bin`, and `/bin` to the remote PATH before checking names, then checks
 the fixed runner path under `~/.local/share/mnogovid-system-scanner` (expected
-remote runner release: `2.3.0`). If the runner is absent or outdated, it
+remote runner release: `2.6.0`). If the runner is absent or outdated, it
 separately asks before deploying or updating it.
 There is no remote MCP port, remote path, Python path, or local TOML to manage.
 The workflow passes the current local report directory to the bridge. Scanner
@@ -427,9 +427,12 @@ report inside the selected report directory without starting a process.
 `Ubuntu:22.04`, `Alpine:v3.19`) plus optional Red Hat Security Data API for
 backport status (`patched` | `vulnerable` | `backport` | `unknown`, flagging
 third-party PPA/backports builds) and enriches CVEs with CISA KEV, FIRST EPSS,
-and ENISA EUVD exploitation intelligence only after explicit `allowNetwork=true`
-approval. MCP tool calls also enforce strict runtime argument validation against
-each tool's `inputSchema`.
+and ENISA EUVD exploitation intelligence (gracefully recording HTTP 403/429 or
+transient errors per lookup) only after explicit `allowNetwork=true` approval.
+Passing `reportDirectory` and `runId` persists `exploitIntel` on the run so
+Fire/Smoke/Ice `heat` scoring in `result.md` and `findings.json` reflects
+real-world exploitation. MCP tool calls also enforce strict recursive runtime
+argument validation against each tool's `inputSchema`.
 
 ## Attribution
 
@@ -464,6 +467,6 @@ Licensed under the Apache License 2.0.
   read-only access through normal system administration, then rerun bootstrap.
 - **Remote runner unavailable or outdated:** verify only the SSH alias and
   known host key, then rerun the remote bootstrap. It finds Python automatically
-  and asks before deploying or updating the fixed runner (`2.3.0`).
+  and asks before deploying or updating the fixed runner (`2.6.0`).
 - **No findings:** a completed set of checks cannot prove the absence of
   compromise, unseen traffic, or kernel-level stealth. Review coverage gaps.

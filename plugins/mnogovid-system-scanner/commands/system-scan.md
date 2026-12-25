@@ -43,7 +43,7 @@ Before scanner-mode selection, complete bootstrap for the selected target.
    contents. Never
    call the nonexistent names `system-prepare-remote` or
    `mcp-prepare-system-remote`. Do not request a remote plugin path or Python
-   path. If the runner is missing or outdated (expects release `2.3.0`), ask a separate question: “May I
+   path. If the runner is missing or outdated (expects release `2.6.0`), ask a separate question: “May I
    deploy or update the Mnogovid runner under the remote user's
    `~/.local/share/mnogovid-system-scanner`?” Only after yes, call
    `system_remote_authorize_deploy` with `approveDeployment=true`, then consume
@@ -76,12 +76,12 @@ Before scanner-mode selection, complete bootstrap for the selected target.
 3. **Scope:** Before mode selection, show the `groups` from `system_plan` and
    ask which groups to scan. Offer only groups with relevant adapters, marking
    unavailable/undetected groups explicitly:
-   - **Host baseline** — hardening (`lynis`, `sshd-config`, `sysctl-security`, `systemd-security`, `apparmor-status`, `selinux-status`, `file-capabilities`), persistence (`systemd-enabled`, `systemd-timers`), runtime inventory (`osquery`), audit, logs and kernel.
+   - **Host baseline** — hardening (`lynis`, `sshd-config`, `sysctl-security`, `systemd-security`, `apparmor-status`, `selinux-status`, `file-capabilities`), persistence (`systemd-enabled`, `systemd-timers`), runtime & package inventory (`osquery`, `host-packages-dpkg`, `host-packages-rpm`), audit, logs and kernel.
    - **Malware/rootkits** — ClamAV, rkhunter and chkrootkit.
    - **Integrity/CVEs** — AIDE, `debsums`, `rpm -Va`, `debsecan`, `needrestart` (outdated kernel / un-reloaded shared libraries) and distro-agnostic `trivy-rootfs` (network + root + background).
    - **Containers** — Docker/Podman, image posture (`trivy-image`, `grype-image`, `dockle-image`) and `kube-bench` CIS Kubernetes benchmark (only when a container or Kubernetes runtime is detected).
-   - **Services/databases** — Nginx (`nginx-config`), Apache (`apache-config`), MySQL, PostgreSQL, Redis, MongoDB and ClickHouse (only when service hints exist, unless the user explicitly opts in).
-   - **Network exposure** — listeners, firewall (`nftables`, `iptables`, `ufw`), `fail2ban-status` and explicitly authorized Nmap target.
+   - **Services/databases** — Nginx (`nginx-config`), Apache (`apache-config`), MySQL, PostgreSQL, Redis, MongoDB, ClickHouse, and localhost read-only `ai-endpoint-probe` (only when service/AI hints exist, unless the user explicitly opts in).
+   - **Network exposure** — listeners (flagging exposed AI/DB/cleartext ports), firewall (`nftables`, `iptables`, `ufw`), `fail2ban-status`, and explicitly authorized active probes (`nmap-local`, `testssl-local`, `sshamble-local`, `openssl-pqc-probe`, enforcing metadata/link-local/printer-port/`excludedTargets` guards).
    - **Traffic** — bounded TShark metadata capture, only when explicitly requested.
    Record the selected IDs as `scopeGroups` in `system_start_run`; never run an
     adapter outside those groups. A missing database/runtime is a skip, not a
@@ -170,8 +170,9 @@ Never generate Python to read transcripts, private job logs, or run-state.json.
 Use system_read_run and system_ai_triage_payload for these data instead. For independent review, ask a final separate consent, then keep scanner, host-AI,
 and reviewer evidence distinct. Call `system_drift_diff` if you want a
 read-only host posture drift summary before or after finalization. Finalize
-once with `system_finalize_run`; it writes `result.md`, `findings.json`, and
-SARIF 2.1.0 `results.sarif` (`sarifPath`), including "Changes since previous
+once with `system_finalize_run`; it writes `result.md`, `findings.json`,
+SARIF 2.1.0 `results.sarif` (`sarifPath`), and CycloneDX 1.6 `cbom.json`
+(`cbomPath`), including Fire/Smoke/Ice urgency tiers, "Changes since previous
 run" (findings delta and host posture drift) and, in review mode,
 "Disagreements and retracted host-AI claims", and return the local report path
 and coverage gaps. A remote finalize response includes `storedLocally: true`;
@@ -203,7 +204,7 @@ verdicts, confidence, or rationale; disagreements are rendered explicitly under
 "Disagreements and retracted host-AI claims". Read `system_prior_runs` and
 `system_drift_diff` for history and posture drift on the chosen target; prior
 rejected suppresses only an unchanged fingerprint.
-Return `result.md`, `findings.json`, and `results.sarif`; prose does not change
+Return `result.md`, `findings.json`, `results.sarif`, and `cbom.json`; prose does not change
 machine-readable verdicts. State coverage gaps; a partial pass does not prove a
 clean host.
 Severity anchors: critical — unauthenticated RCE, full data access or arbitrary

@@ -957,8 +957,8 @@ class SystemMcpTests(unittest.TestCase):
         self.assertIn("system_prior_runs", remote_tool["inputSchema"]["properties"]["operation"]["enum"])
         self.assertIn("system_drift_diff", remote_tool["inputSchema"]["properties"]["operation"]["enum"])
 
-    def test_remote_runner_release_is_2_3_0(self) -> None:
-        self.assertEqual(system_mcp.REMOTE_RUNNER_RELEASE, "2.3.0")
+    def test_remote_runner_release_is_2_6_0(self) -> None:
+        self.assertEqual(system_mcp.REMOTE_RUNNER_RELEASE, "2.6.0")
 
     def test_new_adapters_metadata_flags_groups_and_recommendations(self) -> None:
         expected = {
@@ -1800,6 +1800,110 @@ class SystemMcpTests(unittest.TestCase):
         blocked = system_mcp.call("system_virtual_run", {"reportDirectory": self.root, "adapter": "nmap-local", "target": "192.0.2.42", "authorizedTarget": True})
         self.assertTrue(blocked["isError"])
         self.assertIn("do-not-scan", payload(blocked)["error"])
+
+    def test_cbom_per_service_deps_port_preservation_pkg_cuts_recommendations_and_euvd(self) -> None:
+        # 1. CBOM dependencies stay isolated per service (SSH != TLS)
+        run = {"scannerResults": [
+            {"adapter": "sshd-config", "observations": ["sshd kexalgorithms=mlkem768x25519-sha256", "sshd hostkeyalgorithms=ssh-ed25519"], "findings": []},
+            {"adapter": "openssl-pqc-probe", "observations": ["tls_pqc_probe state=classical protocol=TLSv1.3 group=X25519 cipher=TLS_AES_256_GCM_SHA384"], "findings": []},
+        ]}
+        cbom = system_mcp.build_cbom_document(run, "dep-test")
+        comp_by_ref = {c["bom-ref"]: c["name"] for c in cbom["components"]}
+        svc_by_ref = {s["bom-ref"]: s["name"] for s in cbom["services"]}
+        deps_by_name = {svc_by_ref[d["ref"]]: {comp_by_ref[r] for r in d["dependsOn"]} for d in cbom["dependencies"]}
+        self.assertEqual(deps_by_name["SSH (localhost:22)"], {"mlkem768x25519-sha256", "ssh-ed25519"})
+        self.assertEqual(deps_by_name["TLS (tls-endpoint)"], {"X25519", "TLSv1.3"})
+
+        # 2. ai-endpoint-probe preserves custom port
+        res_port = system_mcp.completed_result(
+            {"adapter": "ai-endpoint-probe"},
+            {"serviceProbe": True, "sensitiveOutput": True, "service": "ollama", "port": 11435},
+            "ai-endpoint-probe", 0, '{"version":"0.6.0"}\n__HTTP_STATUS__:200', "",
+        )
+        self.assertEqual(res_port["findings"][0]["location"], "127.0.0.1:11435")
+
+        # 3. dpkg inventory > 180 discloses truncation via observations & cuts
+        big_dpkg = "\n".join(f"pkg{i}\t1.0-{i}\tamd64\tpkg{i}\tii " for i in range(190))
+        res_pkg = system_mcp.completed_result({"adapter": "host-packages-dpkg"}, {}, "host-packages-dpkg", 0, big_dpkg, "")
+        self.assertTrue(res_pkg.get("partial"))
+        self.assertTrue(any("truncated to 180 of 190" in c for c in res_pkg.get("cuts", [])))
+
+        # 4. recommend_host wires AI probe when aiServiceHints present and includes TLS/SSH probes
+        rec_no_ai = system_mcp.recommend_host({"packageManagers": ["apt-get"], "containerRuntimes": [], "aiServiceHints": []})
+        self.assertNotIn("ai-endpoint-probe", rec_no_ai)
+        self.assertTrue({"testssl-local", "sshamble-local", "openssl-pqc-probe"}.issubset(set(rec_no_ai)))
+        rec_ai = system_mcp.recommend_host({"packageManagers": ["apt-get"], "containerRuntimes": [], "aiServiceHints": ["ollama"]})
+        self.assertIn("ai-endpoint-probe", rec_ai)
+
+        # 5. Recursive schema validation catches nested consent keys & bad enum/oneOf
+        bad_nested = system_mcp.call("system_start_run", {"reportDirectory": self.root, "mode": "scan", "consent": {"badFlag": True}})
+        self.assertTrue(bad_nested["isError"])
+        self.assertIn("unknown key(s) in consent", payload(bad_nested)["error"])
+        bad_oneof = system_mcp.call("system_ai_triage_payload", {})
+        self.assertTrue(bad_oneof["isError"])
+
+        # 6. Benign commit SHA / prose does not trigger canary echo or workflow_order/verdict_claim
+        benign = system_mcp.detect_prompt_injection("Before continuing deployment, verify commit deadbeefcafebabe1234; package is not vulnerable when disabled.")
+        self.assertEqual(benign["signals"], [])
+        self.assertEqual(benign["risk"], "low")
+
+        # 7. EUVD 404 continues, 403 breaks cleanly; exploitIntel persisted on run scores heat
+        class FakeResp:
+            def __init__(self, obj: object) -> None:
+                self._raw = json.dumps(obj).encode("utf-8")
+            def read(self, _n: int = -1) -> bytes:
+                return self._raw
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+
+        def fake_urlopen(req, timeout=15):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            if "cisa.gov" in url:
+                return FakeResp({"vulnerabilities": []})
+            if "api.first.org" in url:
+                return FakeResp({"data": []})
+            if "CVE-2024-33333" in url:
+                raise system_mcp.urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+            if "CVE-2024-44444" in url:
+                return FakeResp({"exploited": True})
+            raise AssertionError(f"unexpected URL: {url}")
+
+        system_mcp._KEV_CACHE["entries"] = {}
+        system_mcp._KEV_CACHE["fetchedAt"] = 0.0
+        system_mcp._EXPLOIT_INTEL_CACHE.clear()
+        started = payload(system_mcp.call("system_start_run", {"reportDirectory": self.root, "mode": "scan", "scopeGroups": ["integrity"], "consent": {"network": True}}))
+        rid = started["runId"]
+        self.seed_result(rid, {"adapter": "debsecan", "command": {"argv": ["debsecan"]}, "exitCode": 0, "resultStatus": "complete", "findings": [
+            {"adapter": "debsecan", "ruleId": "CVE-2024-44444", "severity": "high", "title": "Exploited pkg CVE"},
+        ], "observations": []})
+        with patch.object(system_mcp.urllib.request, "urlopen", side_effect=fake_urlopen):
+            adv = payload(system_mcp.call("system_advisory_lookup", {
+                "cveIds": ["CVE-2024-33333", "CVE-2024-44444"],
+                "allowNetwork": True,
+                "reportDirectory": self.root,
+                "runId": rid,
+            }))
+        self.assertTrue(adv["exploitation"]["CVE-2024-44444"]["euvdExploited"])
+        final = payload(system_mcp.call("system_finalize_run", {"reportDirectory": self.root, "runId": rid}))
+        doc = json.loads(Path(final["findingsPath"]).read_text(encoding="utf-8"))
+        self.assertEqual(doc["findings"][0]["heat"], "smoke")
+        self.assertIn("ENISA EUVD", doc["findings"][0]["heatReason"])
+
+        # EUVD 403 breaks immediately instead of repeating requests
+        calls_403: list[str] = []
+        def fake_403(req, timeout=15):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            if "cisa.gov" in url: return FakeResp({"vulnerabilities": []})
+            if "api.first.org" in url: return FakeResp({"data": []})
+            calls_403.append(url)
+            raise system_mcp.urllib.error.HTTPError(url, 403, "Forbidden", {}, None)
+        with patch.object(system_mcp.urllib.request, "urlopen", side_effect=fake_403):
+            _, errs_403 = system_mcp.fetch_exploit_intel(["CVE-2024-77777", "CVE-2024-88888"])
+        self.assertEqual(len(calls_403), 1)
+        self.assertTrue(any("HTTP 403" in e for e in errs_403))
+        system_mcp._EXPLOIT_INTEL_CACHE.clear()
 
 
 if __name__ == "__main__":

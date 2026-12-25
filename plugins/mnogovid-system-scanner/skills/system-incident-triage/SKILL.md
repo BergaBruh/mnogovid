@@ -107,7 +107,7 @@ Select the relevant `scopeGroups` (`host`, `network`, `malware`, and optionally
      after a package upgrade) without corroborating runtime/persistence drift =
      `needs_validation` with a safe read-only `validationPlan`.
 3. Finalize once with `system_finalize_run` (`result.md`, `findings.json`,
-   `results.sarif`). Clearly separate verified observations, hypotheses,
+   `results.sarif`, `cbom.json`). Clearly separate verified observations, hypotheses,
    coverage gaps, and recommended operator-led forensic handoff steps (memory/
    disk acquisition outside this plugin before any destructive containment).
 

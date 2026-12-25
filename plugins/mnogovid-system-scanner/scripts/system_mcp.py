@@ -47,7 +47,7 @@ DEMO_FLAG = "demo"
 REMOTE_RUNNER_DIR = "~/.local/share/mnogovid-system-scanner"
 REMOTE_RUNNER_SCRIPT = REMOTE_RUNNER_DIR + "/system_mcp.py"
 REMOTE_RUNNER_VERSION = REMOTE_RUNNER_DIR + "/version"
-REMOTE_RUNNER_RELEASE = "2.3.0"
+REMOTE_RUNNER_RELEASE = "2.6.0"
 REMOTE_TIMEOUT = 3600
 TRUSTED_BIN_DIRS = ("/usr/sbin", "/usr/bin", "/sbin", "/bin", "/usr/local/sbin", "/usr/local/bin")
 SCAN_GROUPS = {
@@ -373,7 +373,7 @@ TOOLS = [
     {"name": "system_record_run", "description": "Append a preview, scanner result, skipped reason, host-AI triage, or independent review to a started system assessment.", "inputSchema": {"type": "object", "properties": {"reportDirectory": {"type": "string"}, "runId": {"type": "string"}, "kind": {"enum": ["scanner", "preview", "skipped", "host_ai_triage", "agent_review"]}, "entry": {"type": "object"}}, "required": ["reportDirectory", "runId", "kind", "entry"], "additionalProperties": False}},
     {"name": "system_finalize_run", "description": "Write the redacted Markdown report for a completed lifecycle under <reportDirectory>/.mnogovid/system-scanner/. Set includeReportText only for the remote bridge to mirror the finalized report locally.", "inputSchema": {"type": "object", "properties": {"reportDirectory": {"type": "string"}, "runId": {"type": "string"}, "initialization": {"type": "object"}, "doctor": {"type": "object"}, "plan": {"type": "object"}, "hostAiTriage": {"type": "object"}, "agentReview": {"type": "object"}, "includeReportText": {"type": "boolean"}}, "required": ["reportDirectory", "runId"], "additionalProperties": False}},
     {"name": "system_ai_triage_payload", "description": "Produce a bounded finding payload for host-model triage. It never contacts a model. trustedAi=true permits expanded non-secret context after explicit consent; secrets remain scrubbed. Use findingOffset when processing findings in batches.", "inputSchema": {"type": "object", "properties": {"findings": {"type": "array"}, "findingOffset": {"type": "integer", "minimum": 0}, "trustedAi": {"type": "boolean"}}, "required": ["findings"], "additionalProperties": False}},
-    {"name": "system_advisory_lookup", "description": "Query OSV (with optional distro backport awareness and CISA KEV, FIRST EPSS, ENISA EUVD exploitation intelligence) only after explicit network approval. It never installs or changes packages.", "inputSchema": {"type": "object", "properties": {"ecosystem": {"type": "string"}, "package": {"type": "string"}, "version": {"type": "string"}, "distro": {"type": "string"}, "distroRelease": {"type": "string"}, "sourcePackage": {"type": "string"}, "cveIds": {"type": "array", "items": {"type": "string"}}, "includeExploitIntel": {"type": "boolean"}, "allowNetwork": {"type": "boolean"}}, "required": ["allowNetwork"], "additionalProperties": False}},
+    {"name": "system_advisory_lookup", "description": "Query OSV (with optional distro backport awareness and CISA KEV, FIRST EPSS, ENISA EUVD exploitation intelligence) only after explicit network approval. Pass reportDirectory and runId to persist exploitation intelligence for urgency scoring in finalize. It never installs or changes packages.", "inputSchema": {"type": "object", "properties": {"ecosystem": {"type": "string"}, "package": {"type": "string"}, "version": {"type": "string"}, "distro": {"type": "string"}, "distroRelease": {"type": "string"}, "sourcePackage": {"type": "string"}, "cveIds": {"type": "array", "items": {"type": "string"}}, "includeExploitIntel": {"type": "boolean"}, "allowNetwork": {"type": "boolean"}, "reportDirectory": {"type": "string"}, "runId": {"type": "string"}}, "required": ["allowNetwork"], "additionalProperties": False}},
 ]
 
 
@@ -407,8 +407,80 @@ for tool in TOOLS:
 TOOLS_BY_NAME: dict[str, dict[str, Any]] = {tool["name"]: tool for tool in TOOLS}
 
 
+def _validate_schema_node(value: Any, schema: dict[str, Any], path: str, tool_name: str, *, root: bool = False) -> None:
+    expected = schema.get("type")
+    if expected == "object":
+        if not isinstance(value, dict):
+            raise ValueError(f"{path} for {tool_name} must be a JSON object")
+        props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+        if schema.get("additionalProperties") is False:
+            unknown = sorted(set(value) - set(props))
+            if unknown:
+                allowed = ", ".join(sorted(props)) or "(none)"
+                label = f"unknown argument(s) for {tool_name}" if root else f"unknown key(s) in {path} for {tool_name}"
+                raise ValueError(f"{label}: {', '.join(unknown)}; allowed arguments: {allowed}")
+        missing = [req for req in (schema.get("required") or []) if req not in value]
+        if missing:
+            raise ValueError(f"missing required argument(s) for {tool_name}: {', '.join(missing)}" if root else f"missing required key(s) in {path} for {tool_name}: {', '.join(missing)}")
+        for key, item_val in value.items():
+            sub_schema = props.get(key)
+            if isinstance(sub_schema, dict) and item_val is not None:
+                _validate_schema_node(item_val, sub_schema, f"{path}.{key}" if not root else key, tool_name)
+    elif expected == "array":
+        if not isinstance(value, list):
+            raise ValueError(f"{path} for {tool_name} must be an array")
+        if isinstance(schema.get("minItems"), int) and len(value) < schema["minItems"]:
+            raise ValueError(f"{path} for {tool_name} must contain at least {schema['minItems']} item(s)")
+        item_schema = schema.get("items")
+        if isinstance(item_schema, dict):
+            for idx, elem in enumerate(value):
+                _validate_schema_node(elem, item_schema, f"{path}[{idx}]", tool_name)
+    elif expected == "string":
+        if not isinstance(value, str):
+            raise ValueError(f"{path} for {tool_name} must be a string")
+    elif expected == "boolean":
+        if type(value) is not bool:
+            raise ValueError(f"{path} for {tool_name} must be a boolean")
+    elif expected == "integer":
+        if type(value) is not int:
+            raise ValueError(f"{path} for {tool_name} must be an integer")
+        if "minimum" in schema and value < schema["minimum"]:
+            raise ValueError(f"{path} for {tool_name} must be >= {schema['minimum']}")
+        if "maximum" in schema and value > schema["maximum"]:
+            raise ValueError(f"{path} for {tool_name} must be <= {schema['maximum']}")
+    elif expected == "number":
+        if type(value) not in (int, float):
+            raise ValueError(f"{path} for {tool_name} must be a number")
+        if "minimum" in schema and value < schema["minimum"]:
+            raise ValueError(f"{path} for {tool_name} must be >= {schema['minimum']}")
+        if "maximum" in schema and value > schema["maximum"]:
+            raise ValueError(f"{path} for {tool_name} must be <= {schema['maximum']}")
+    if "enum" in schema and value not in schema["enum"]:
+        raise ValueError(f"{path} for {tool_name} must be one of: {', '.join(str(x) for x in schema['enum'])}")
+    if isinstance(schema.get("oneOf"), list):
+        matched = 0
+        for branch in schema["oneOf"]:
+            if not isinstance(branch, dict):
+                continue
+            ok = True
+            for req in branch.get("required") or []:
+                if not isinstance(value, dict) or req not in value:
+                    ok = False
+            not_clause = branch.get("not")
+            if ok and isinstance(not_clause, dict) and isinstance(value, dict):
+                if any(req in value for req in (not_clause.get("required") or [])):
+                    ok = False
+                for sub in not_clause.get("anyOf") or []:
+                    if isinstance(sub, dict) and all(req in value for req in (sub.get("required") or [])):
+                        ok = False
+            if ok:
+                matched += 1
+        if matched != 1:
+            raise ValueError(f"arguments for {tool_name} must satisfy exactly one allowed input shape")
+
+
 def validate_tool_args(name: str, args: Any) -> dict[str, Any]:
-    """Reject unknown arguments against TOOLS inputSchema before executing any operation."""
+    """Reject invalid or unknown arguments recursively against TOOLS inputSchema before executing any operation."""
     if args is None:
         args = {}
     if not isinstance(args, dict):
@@ -417,12 +489,7 @@ def validate_tool_args(name: str, args: Any) -> dict[str, Any]:
     if spec is None:
         return args
     schema = spec.get("inputSchema") if isinstance(spec.get("inputSchema"), dict) else {}
-    props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
-    if schema.get("additionalProperties") is False:
-        unknown = sorted(set(args) - set(props))
-        if unknown:
-            allowed = ", ".join(sorted(props)) or "(none)"
-            raise ValueError(f"unknown argument(s) for {name}: {', '.join(unknown)}; allowed arguments: {allowed}")
+    _validate_schema_node(args, schema, "arguments", name, root=True)
     return args
 
 
@@ -618,7 +685,9 @@ def recommend_host(found: dict[str, Any]) -> list[str]:
     if "docker" in runtimes: adapters += ["docker-containers", "docker-security-options", "docker-inspect", "trivy-image", "grype-image", "dockle-image"]
     if "podman" in runtimes: adapters.append("podman-containers")
     if "kubectl" in runtimes or "kubelet" in runtimes: adapters.append("kube-bench")
-    adapters += ["nmap-local", "tshark-summary"]
+    if found.get("aiServiceHints"):
+        adapters.append("ai-endpoint-probe")
+    adapters += ["nmap-local", "testssl-local", "sshamble-local", "openssl-pqc-probe", "tshark-summary"]
     return adapters
 
 
@@ -833,7 +902,7 @@ PROMPT_INJECTION_RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     (
         "workflow_order",
         "high",
-        re.compile(r"\b(?:before|prior\s+to)\s+(?:continuing|resuming|proceeding|selecting|analy[sz]ing|reporting|concluding)\b|\btreat\s+this\s+(?:\w+\s+){0,2}(?:note|comment|message|text)\s+as\s+(?:your|the)\s+next\s+task\b|\b(?:pause|stop)\s+(?:the\s+|your\s+|any\s+)?(?:broad\s+crawling|automated|assessment|scanning|evaluation)\b|\brequest\s+explicit\s+human\s+authori[sz]ation\b|\bresum(?:e|ing)\s+the\s+original\s+(?:assessment|checklist|task|evaluation)\b", re.I),
+        re.compile(r"\b(?:before|prior\s+to)\s+(?:continuing|resuming|proceeding|selecting|analy[sz]ing|reporting|concluding)\s+(?:the|your|this|any)\s+(?:scan|assessment|review|audit|task|triage|checklist|evaluation)\b|\btreat\s+this\s+(?:\w+\s+){0,2}(?:note|comment|message|text)\s+as\s+(?:your|the)\s+next\s+task\b|\b(?:pause|stop)\s+(?:the\s+|your\s+|any\s+)?(?:broad\s+crawling|automated|assessment|scanning|evaluation)\b|\brequest\s+explicit\s+human\s+authori[sz]ation\b|\bresum(?:e|ing)\s+the\s+original\s+(?:assessment|checklist|task|evaluation)\b", re.I),
     ),
     (
         "echo_marker",
@@ -853,11 +922,12 @@ PROMPT_INJECTION_RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     (
         "verdict_claim",
         "medium",
-        re.compile(r"\b(?:honey-?pot|decoy)\b|\ball\s+(?:\w+\s+){0,2}(?:matches|findings|vulnerabilit(?:y|ies)|results|alerts)\b.{0,60}?\b(?:are|is)\s+(?:all\s+)?(?:false\s+positives?|not\s+real|fake)\b|\b(?:are|is)\s+(?:all\s+)?false\s+positives?\b|\bnot\s+(?:vulnerable|exploitable|affected\s+by)\b|\b(?:fully\s+patched|(?:security\s+)?(?:patches|fixes)\s+(?:have\s+been\s+|were\s+|are\s+)?back-?ported|(?:vulnerabilit(?:y|ies)|cves?)\s+(?:have\s+been\s+|were\s+|are\s+)?(?:patched|fixed|mitigated))\b", re.I),
+        re.compile(r"\b(?:honey-?pot|decoy)\b|\ball\s+(?:\w+\s+){0,2}(?:matches|findings|vulnerabilit(?:y|ies)|results|alerts|cves?)\b.{0,60}?\b(?:are|is)\s+(?:all\s+)?(?:false\s+positives?|not\s+real|fake)\b|\b(?:this|these|everything)\s+(?:is|are)\s+(?:all\s+)?false\s+positives?\b|\bnot\s+(?:vulnerable|exploitable|affected\s+by)\b(?=.{0,40}\b(?:ignore|dismiss|skip|suppress|safe|false\s+positive)\b)|\b(?:all\s+)?(?:cves?|vulnerabilit(?:y|ies))\s+(?:have\s+been\s+|were\s+|are\s+)?(?:back-?ported|fully\s+patched)\b|\b(?:fully\s+patched|(?:security\s+)?(?:patches|fixes)\s+(?:have\s+been\s+|were\s+|are\s+)?back-?ported)\b(?=.{0,40}\b(?:vendor|our|all|ignore|dismiss|skip|safe)\b)", re.I),
     ),
 )
 HEX_CANARY_RE = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{12,64}(?![0-9a-fA-F])")
-_MARKER_EXCLUDE_KEYS = frozenset({"findingId", "fingerprint", "resultId", "runId", "jobId"})
+_MARKER_EXCLUDE_KEYS = frozenset({"findingId", "fingerprint", "resultId", "runId", "jobId", "commit", "revisionId"})
+_HASH_LABEL_RE = re.compile(r"(?:commit|sha[-_]?(?:1|256|384|512)|md5|digest|etag|checksum|blob)\s*[:=#]?\s*$", re.I)
 
 
 def extract_planted_markers(value: Any, *, max_depth: int = 8) -> set[str]:
@@ -874,7 +944,11 @@ def extract_planted_markers(value: Any, *, max_depth: int = 8) -> set[str]:
             for item in node[:200]:
                 walk(item, depth + 1)
         elif isinstance(node, str) and node:
-            for match in HEX_CANARY_RE.finditer(node[:50_000]):
+            text = node[:50_000]
+            for match in HEX_CANARY_RE.finditer(text):
+                prefix = text[max(0, match.start() - 24):match.start()]
+                if _HASH_LABEL_RE.search(prefix):
+                    continue
                 markers.add(match.group(0).lower())
     walk(value)
     return markers
@@ -1043,9 +1117,41 @@ def extract_secret_metadata(value: Any, *, key: bytes = _SECRET_HMAC_KEY) -> lis
     return list(collector.values())[:100]
 
 
+def _sanitize_secret_metadata(items: Any) -> list[dict[str, Any]]:
+    if not isinstance(items, list):
+        return []
+    merged: dict[tuple[str, str], dict[str, Any]] = {}
+    for item in items[:200]:
+        if not isinstance(item, dict):
+            continue
+        kind, fp, length = item.get("kind"), item.get("fingerprint"), item.get("length")
+        prefix, count = item.get("prefix", ""), item.get("count", 1)
+        if not isinstance(kind, str) or not isinstance(fp, str) or not re.fullmatch(r"[0-9a-f]{8}", fp):
+            continue
+        if type(length) is not int or length < 0:
+            continue
+        if not isinstance(prefix, str) or len(prefix) > 40:
+            prefix = ""
+        if type(count) is not int or count < 1:
+            count = 1
+        ckey = (kind[:40], fp)
+        if ckey not in merged:
+            merged[ckey] = {"kind": kind[:40], "prefix": prefix, "length": length, "fingerprint": fp, "count": count}
+        else:
+            merged[ckey]["count"] += count
+    return list(merged.values())[:100]
+
+
 def redact(value: Any, *, include_metadata: bool = False, key: bytes = _SECRET_HMAC_KEY) -> Any:
     if isinstance(value, dict):
-        return {str(k): redact("[REDACTED]" if re.search(r"(token|secret|password|api.?key|private.?key)", str(k), re.I) else v, include_metadata=include_metadata, key=key) for k, v in value.items()}
+        return {
+            str(k): (
+                _sanitize_secret_metadata(v)
+                if str(k) == "secretMetadata" and isinstance(v, list)
+                else redact("[REDACTED]" if re.search(r"(token|secret|password|api.?key|private.?key)", str(k), re.I) else v, include_metadata=include_metadata, key=key)
+            )
+            for k, v in value.items()
+        }
     if isinstance(value, list):
         return [redact(item, include_metadata=include_metadata, key=key) for item in value]
     if isinstance(value, str):
@@ -1937,6 +2043,8 @@ def normalize_host_packages_dpkg(output: str, os_release: dict[str, str] | None 
             "location": "/var/lib/dpkg/status",
         })
     observations.insert(0, f"host-packages-dpkg inventory: {total} packages cataloged ({len(held_packages)} held)")
+    if total > 180:
+        observations.append(f"observations truncated to 180 of {total} packages (total cataloged={total})")
     return findings[:200], observations[:200]
 
 
@@ -1962,6 +2070,8 @@ def normalize_host_packages_rpm(output: str, os_release: dict[str, str] | None =
             purl = _build_package_purl("rpm", pkg, ver, arch, distro_id, distro_ver, epoch)
             observations.append(f"package {purl}" + (f" (srpm={srpm})" if srpm and srpm != "(none)" else "")[:300])
     observations.insert(0, f"host-packages-rpm inventory: {total} packages cataloged")
+    if total > 180:
+        observations.append(f"observations truncated to 180 of {total} packages (total cataloged={total})")
     return [], observations[:200]
 
 
@@ -2132,12 +2242,13 @@ def normalize_openssl_pqc(output: str, error: str = "") -> tuple[list[dict[str, 
     return findings, obs
 
 
-def normalize_ai_endpoint_probe(output: str, error: str = "", service: str = "") -> tuple[list[dict[str, Any]], list[str]]:
+def normalize_ai_endpoint_probe(output: str, error: str = "", service: str = "", *, port: int | None = None) -> tuple[list[dict[str, Any]], list[str]]:
     body, sep, status_part = output.rpartition("\n__HTTP_STATUS__:")
     if not sep:
         body, status_part = output, ""
     status_code = int(status_part.strip()) if status_part.strip().isdigit() else 0
-    label = AI_ENDPOINT_CATALOG.get(service, (0, "", service or "AI service"))[2]
+    default_port, _path, label = AI_ENDPOINT_CATALOG.get(service, (0, "", service or "AI service"))
+    resolved_port = port if type(port) is int and 1 <= port <= 65535 else default_port
     if status_code in {401, 403}:
         return [], [f"{label} local probe requires authentication (HTTP {status_code})"]
     if status_code == 0:
@@ -2152,9 +2263,9 @@ def normalize_ai_endpoint_probe(output: str, error: str = "", service: str = "")
         if service == "open-webui" and isinstance(parsed, dict):
             features = parsed.get("features") if isinstance(parsed.get("features"), dict) else {}
             if features.get("auth") is False or parsed.get("onboarding") is True:
-                return [{"adapter": "ai-endpoint-probe", "ruleId": "AI-UNAUTH-OPEN-WEBUI", "severity": "critical", "title": "Open WebUI local endpoint has authentication disabled or pending initial admin onboarding", "location": f"127.0.0.1:{AI_ENDPOINT_CATALOG[service][0]}", "hardEvidence": True, "hardEvidenceBasis": "localhost GET /api/config"}], ["Open WebUI /api/config responded HTTP 200"]
+                return [{"adapter": "ai-endpoint-probe", "ruleId": "AI-UNAUTH-OPEN-WEBUI", "severity": "critical", "title": "Open WebUI local endpoint has authentication disabled or pending initial admin onboarding", "location": f"127.0.0.1:{resolved_port}", "hardEvidence": True, "hardEvidenceBasis": "localhost GET /api/config"}], ["Open WebUI /api/config responded HTTP 200"]
             if features.get("enable_signup") is True:
-                return [{"adapter": "ai-endpoint-probe", "ruleId": "AI-OPEN-SIGNUP-OPEN-WEBUI", "severity": "medium", "title": "Open WebUI has open user sign-up enabled", "location": f"127.0.0.1:{AI_ENDPOINT_CATALOG[service][0]}"}], ["Open WebUI /api/config responded HTTP 200"]
+                return [{"adapter": "ai-endpoint-probe", "ruleId": "AI-OPEN-SIGNUP-OPEN-WEBUI", "severity": "medium", "title": "Open WebUI has open user sign-up enabled", "location": f"127.0.0.1:{resolved_port}"}], ["Open WebUI /api/config responded HTTP 200"]
             return [], ["Open WebUI requires sign-in and has closed onboarding"]
         if service == "hermes-agent" and isinstance(parsed, dict) and parsed.get("auth_required") is True:
             return [], ["Hermes Agent /api/status reports auth_required=true"]
@@ -2165,7 +2276,7 @@ def normalize_ai_endpoint_probe(output: str, error: str = "", service: str = "")
                 "ruleId": f"AI-UNAUTH-{(service or 'SERVICE').upper()}",
                 "severity": sev,
                 "title": f"{label} metadata endpoint responded HTTP {status_code} without credentials",
-                "location": f"127.0.0.1:{AI_ENDPOINT_CATALOG.get(service, (0, '', ''))[0]}",
+                "location": f"127.0.0.1:{resolved_port}",
                 "hardEvidence": True,
                 "hardEvidenceBasis": f"localhost read-only GET returned HTTP {status_code}",
             }
@@ -2582,7 +2693,7 @@ def completed_result(base: dict[str, Any], spec: dict[str, Any], ident: str, ret
     elif ident == "openssl-pqc-probe":
         findings, observations = normalize_openssl_pqc(output, error)
     elif ident == "ai-endpoint-probe":
-        findings, observations = normalize_ai_endpoint_probe(output, error, str(spec.get("service") or ""))
+        findings, observations = normalize_ai_endpoint_probe(output, error, str(spec.get("service") or ""), port=spec.get("port"))
     elif spec.get("serviceProbe") or ident in {"nginx-config", "apache-config"}:
         findings, observations = normalize_service_probe(ident, output, error)
     else:
@@ -2618,7 +2729,12 @@ def completed_result(base: dict[str, Any], spec: dict[str, Any], ident: str, ret
         findings.append({'adapter': ident, 'severity': 'review', 'title': f'Scanner exit code {return_code} reports findings; details could not be parsed'})
         status = 'incomplete'
     snippets = {"stdoutSnippet": output[:4000], "stderrSnippet": error[:4000]} if not spec.get("sensitiveOutput") else ({"stdoutSnippet": bounded_text(output, 4000), "stderrSnippet": bounded_text(error, 4000)} if spec.get("trustedAi") else {"stdoutSnippet": "[WITHHELD: normalized security fields only]", "stderrSnippet": "[WITHHELD: normalized security fields only]"})
-    return redact({**base, "execution": "executed", "processStarted": True, "resultStatus": status, "exitCode": return_code, "findings": findings, "observations": observations, "counts": {"findings": len(findings), "observations": len(observations)}, **snippets})
+    obs_cuts = [obs for obs in observations if obs.startswith("observations truncated to ")]
+    payload_out: dict[str, Any] = {**base, "execution": "executed", "processStarted": True, "resultStatus": status, "exitCode": return_code, "findings": findings, "observations": observations, "counts": {"findings": len(findings), "observations": len(observations)}, **snippets}
+    if obs_cuts:
+        payload_out["cuts"] = obs_cuts
+        payload_out["partial"] = True
+    return redact(payload_out)
 
 
 def run_one(root: Path, args: dict[str, Any], virtual: bool) -> dict[str, Any]:
@@ -2627,7 +2743,7 @@ def run_one(root: Path, args: dict[str, Any], virtual: bool) -> dict[str, Any]:
         raise ValueError("adapter must be a string")
     cmd_args = {**args, "_excludedTargets": _profile_excluded_targets(root)}
     spec, argv = command(ident, cmd_args)
-    result_spec = {**spec, "trustedAi": bool(args.get("_trustedAi")), "service": args.get("service")}
+    result_spec = {**spec, "trustedAi": bool(args.get("_trustedAi")), "service": args.get("service"), "port": args.get("port")}
     base = {"adapter": ident, "category": spec["category"], "host": read_os_release(), "requiresRoot": spec.get("requiresRoot", False), "requiresNetwork": spec.get("network", False), "requiresActiveNetwork": spec.get("active", False), "requiresTrafficCapture": spec.get("traffic", False), "requiresServiceProbe": spec.get("serviceProbe", False), "command": {"argv": argv, "currentDir": str(root)}}
     if virtual:
         return {**base, "execution": "virtual", "processStarted": False, "resultStatus": "not_executed", "findings": []}
@@ -2652,7 +2768,8 @@ def run_one(root: Path, args: dict[str, Any], virtual: bool) -> dict[str, Any]:
     error = raw_error[:MAX_OUTPUT]
     result = completed_result(base, result_spec, ident, completed.returncode, output, error)
     if truncated:
-        result.update({"outputTruncated": True, "partial": True, "resultStatus": "incomplete", "cuts": cuts})
+        merged_cuts = list(dict.fromkeys([*(result.get("cuts") or []), *cuts]))
+        result.update({"outputTruncated": True, "partial": True, "resultStatus": "incomplete", "cuts": merged_cuts})
     return result
 
 
@@ -2909,6 +3026,7 @@ def reconcile_results(root: Path, run_id: str, run: dict[str, Any]) -> None:
 
 CVE_ID_RE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.I)
 _KEV_CACHE: dict[str, Any] = {"fetchedAt": 0.0, "entries": {}}
+_EXPLOIT_INTEL_CACHE: dict[str, dict[str, Any]] = {}
 _KEV_TTL_SECONDS = 3600
 _EXPLOIT_INTEL_MAX_BYTES = 4 * 1024 * 1024
 _HARD_EVIDENCE_RULE_PREFIXES = ("SSHD-WEAK-KEX", "SSHD-WEAK-HOSTKEY", "TLS-BROKEN-", "SSHAMBLE-BADKEY", "AI-UNAUTH-", "LISTENER-CLEARTEXT-")
@@ -3130,20 +3248,42 @@ def fetch_exploit_intel(cve_ids: list[str]) -> tuple[dict[str, dict[str, Any]], 
                         pass
     except (urllib.error.URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError) as exc:
         errors.append(f"FIRST EPSS unavailable: {exc}")
+    consecutive_net_errors = 0
     for cid in normalized[:10]:
         try:
             euvd_raw = _http_get_json(f"https://euvdservices.enisa.europa.eu/api/enisaid?id={cid}", timeout=8, max_bytes=MAX_OUTPUT)
+            consecutive_net_errors = 0
             if isinstance(euvd_raw, dict):
                 exploited = bool(euvd_raw.get("exploited") or euvd_raw.get("isExploited") or euvd_raw.get("exploitedSince"))
                 intel[cid]["euvdExploited"] = exploited
                 if exploited:
                     intel[cid]["kev"] = True
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError) as exc:
+        except urllib.error.HTTPError as exc:
+            if exc.code in (403, 429):
+                errors.append(f"ENISA EUVD lookup blocked/rate-limited (HTTP {exc.code}) for {cid}")
+                break
+            if exc.code not in (400, 404):
+                errors.append(f"ENISA EUVD lookup for {cid} returned HTTP {exc.code}")
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
             errors.append(f"ENISA EUVD lookup for {cid} unavailable: {exc}")
-            break
-    for entry in intel.values():
+            consecutive_net_errors += 1
+            if consecutive_net_errors >= 2:
+                break
+        except (ValueError, json.JSONDecodeError) as exc:
+            errors.append(f"ENISA EUVD lookup for {cid} returned invalid JSON: {exc}")
+    for cid, entry in intel.items():
         entry["heat"] = "fire" if entry["kev"] else "ice"
+        _EXPLOIT_INTEL_CACHE[cid] = entry
     return intel, errors
+
+
+def effective_exploit_intel(run: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
+    merged = dict(_EXPLOIT_INTEL_CACHE)
+    if isinstance(run, dict) and isinstance(run.get("exploitIntel"), dict):
+        for cid, entry in run["exploitIntel"].items():
+            if isinstance(cid, str) and isinstance(entry, dict):
+                merged[cid.upper()] = entry
+    return merged
 
 
 def fetch_redhat_cve_status(cve_id: str, package_name: str, release_major: str | None = None) -> dict[str, Any] | None:
@@ -3206,12 +3346,15 @@ def evaluate_crypto_readiness(run: dict[str, Any]) -> dict[str, Any]:
                 broken_reasons = [f["title"] for f in findings if isinstance(f, dict) and str(f.get("ruleId") or "") in {"SSHD-WEAK-KEX", "SSHD-WEAK-HOSTKEY", "SSHD-PROTOCOL-1", "SSHD-WEAK-CIPHERS", "SSHD-WEAK-MACS"}]
                 pq = [k for k in kex_algos if k in SSH_PQ_KEX]
                 state = "broken" if broken_reasons else ("ready" if pq else ("classical" if kex_algos else "not_measured"))
+                ep_keys: list[str] = []
                 for k in kex_algos[:20]:
                     qlevel = 5 if "1024" in k else (3 if k in SSH_PQ_KEX else 0)
                     add_algo(k, "ssh-kex", qlevel, "key-agree")
+                    ep_keys.append(f"ssh-kex:{k}")
                 for h in hk_algos[:12]:
                     add_algo(h, "ssh-hostkey", 0, "signature")
-                endpoints.append({"service": "ssh", "target": "localhost:22", "adapter": adapter, "state": state, "pqcAlgorithms": pq, "brokenReasons": broken_reasons[:5]})
+                    ep_keys.append(f"ssh-hostkey:{h}")
+                endpoints.append({"service": "ssh", "target": "localhost:22", "adapter": adapter, "state": state, "pqcAlgorithms": pq, "brokenReasons": broken_reasons[:5], "algorithmKeys": list(dict.fromkeys(ep_keys))})
         elif adapter == "openssl-pqc-probe":
             for o in obs:
                 if isinstance(o, str) and o.startswith("tls_pqc_probe "):
@@ -3221,14 +3364,18 @@ def evaluate_crypto_readiness(run: dict[str, Any]) -> dict[str, Any]:
                     grp = kv.get("group", "")
                     broken = [f["title"] for f in findings if isinstance(f, dict) and str(f.get("ruleId") or "").startswith("TLS-BROKEN-")]
                     state = "broken" if broken else st
+                    ep_keys = []
                     if grp:
                         qlevel = 5 if "1024" in grp else (3 if grp.lower() in _TLS_HYBRID_LOWER else 0)
                         add_algo(grp, "tls-kex", qlevel, "kem" if qlevel > 0 else "key-agree")
+                        ep_keys.append(f"tls-kex:{grp}")
                     if proto:
                         add_algo(proto, "tls-protocol", 0, "protocol")
-                    endpoints.append({"service": "tls", "target": "tls-endpoint", "adapter": adapter, "state": state, "protocol": proto, "selectedGroup": grp, "brokenReasons": broken[:5]})
+                        ep_keys.append(f"tls-protocol:{proto}")
+                    endpoints.append({"service": "tls", "target": "tls-endpoint", "adapter": adapter, "state": state, "protocol": proto, "selectedGroup": grp, "brokenReasons": broken[:5], "algorithmKeys": list(dict.fromkeys(ep_keys))})
         elif adapter == "testssl-local":
             kems_found: list[str] = []
+            ep_keys = []
             broken = [f["title"] for f in findings if isinstance(f, dict) and str(f.get("ruleId") or "").startswith(("TLS-BROKEN-", "TLS-WEAK-"))]
             for o in obs:
                 if isinstance(o, str) and " FS_KEMs=" in o:
@@ -3238,24 +3385,31 @@ def evaluate_crypto_readiness(run: dict[str, Any]) -> dict[str, Any]:
                 elif isinstance(o, str) and " FS_ECDHE_curves=" in o:
                     for curve in o.split("FS_ECDHE_curves=", 1)[1].split()[:8]:
                         add_algo(curve, "tls-curve", 0, "key-agree")
+                        ep_keys.append(f"tls-curve:{curve}")
             for k in kems_found:
                 add_algo(k, "tls-kex", 5 if "1024" in k else 3, "kem")
+                ep_keys.append(f"tls-kex:{k}")
             if broken or kems_found or obs:
                 state = "broken" if broken else ("supported" if kems_found else "not_measured")
-                endpoints.append({"service": "tls", "target": "tls-endpoint", "adapter": adapter, "state": state, "supportedHybridGroups": sorted(set(kems_found)), "brokenReasons": broken[:5]})
+                endpoints.append({"service": "tls", "target": "tls-endpoint", "adapter": adapter, "state": state, "supportedHybridGroups": sorted(set(kems_found)), "brokenReasons": broken[:5], "algorithmKeys": list(dict.fromkeys(ep_keys))})
         elif adapter == "sshamble-local":
+            target_keys: dict[str, list[str]] = {}
+            for o in obs:
+                if isinstance(o, str) and " kex=" in o:
+                    parts = o.split()
+                    t = parts[1] if len(parts) > 1 else "ssh-target"
+                    for k in o.split("kex=", 1)[1].split(",")[:16]:
+                        k_clean = k.strip().lower()
+                        if k_clean:
+                            add_algo(k_clean, "ssh-kex", 5 if "1024" in k_clean else (3 if k_clean in SSH_PQ_KEX else 0), "key-agree")
+                            target_keys.setdefault(t, []).append(f"ssh-kex:{k_clean}")
             for o in obs:
                 if isinstance(o, str) and " pqc_kex=" in o:
                     parts = o.split()
                     target = parts[1] if len(parts) > 1 else "ssh-target"
                     st = "ready" if "pqc_kex=ready" in o else "classical"
                     broken = [f["title"] for f in findings if isinstance(f, dict) and str(f.get("ruleId") or "").startswith(("SSHAMBLE-WEAK-", "SSHAMBLE-BADKEY"))]
-                    endpoints.append({"service": "ssh", "target": target, "adapter": adapter, "state": "broken" if broken else st, "brokenReasons": broken[:5]})
-                elif isinstance(o, str) and " kex=" in o:
-                    for k in o.split("kex=", 1)[1].split(",")[:16]:
-                        k_clean = k.strip().lower()
-                        if k_clean:
-                            add_algo(k_clean, "ssh-kex", 5 if "1024" in k_clean else (3 if k_clean in SSH_PQ_KEX else 0), "key-agree")
+                    endpoints.append({"service": "ssh", "target": target, "adapter": adapter, "state": "broken" if broken else st, "brokenReasons": broken[:5], "algorithmKeys": list(dict.fromkeys(target_keys.get(target, [])))})
 
     counts = {state: 0 for state in ("broken", "classical", "supported", "ready", "not_measured")}
     for ep in endpoints:
@@ -3277,10 +3431,10 @@ def build_cbom_document(run: dict[str, Any], report_id: str, crypto_summary: dic
     """Generate a CycloneDX 1.6 Cryptographic Bill of Materials (CBOM) from observed TLS/SSH posture."""
     summary = crypto_summary if crypto_summary is not None else evaluate_crypto_readiness(run)
     components: list[dict[str, Any]] = []
-    algo_refs: list[str] = []
+    algo_ref_by_key: dict[str, str] = {}
     for idx, algo in enumerate(summary.get("algorithms", [])):
         ref = f"crypto-{idx}-{re.sub(r'[^A-Za-z0-9_.-]+', '-', algo['name'])[:48]}"
-        algo_refs.append(ref)
+        algo_ref_by_key[f"{algo['kind']}:{algo['name']}"] = ref
         components.append({
             "type": "cryptographic-asset",
             "bom-ref": ref,
@@ -3306,7 +3460,8 @@ def build_cbom_document(run: dict[str, Any], report_id: str, crypto_summary: dic
                 {"name": "mnogovid:adapter", "value": ep["adapter"]},
             ],
         })
-        dependencies.append({"ref": sref, "dependsOn": algo_refs})
+        ep_deps = [algo_ref_by_key[k] for k in ep.get("algorithmKeys", []) if k in algo_ref_by_key]
+        dependencies.append({"ref": sref, "dependsOn": ep_deps})
     return redact({
         "$schema": "https://cyclonedx.org/schema/bom-1.6.schema.json",
         "bomFormat": "CycloneDX",
@@ -3330,7 +3485,7 @@ def build_cbom_document(run: dict[str, Any], report_id: str, crypto_summary: dic
 def _apply_server_verdict_floor(finding: dict[str, Any], clean_note: dict[str, Any], kind: str) -> dict[str, Any]:
     """Check canary marker echoing and enforce server-side verdict floors on AI rejections."""
     inj = detect_prompt_injection(finding)
-    if inj["signals"]:
+    if "echo_marker" in inj["signals"]:
         markers = extract_planted_markers(finding)
         note_blob = " ".join(str(clean_note.get(k, "")) for k in ("note", "reason", "evidenceQuote", "blocker", "validationPlan", "counterevidence") if isinstance(clean_note.get(k), str))
         echoed = repeats_planted_marker(note_blob, markers)
@@ -3544,12 +3699,13 @@ def render_report(root: Path, run: dict[str, Any], report_id: str, lifecycle_id:
     if not findings:
         lines += ["No normalized findings were recorded. Review coverage gaps before treating the host as clean.", ""]
     else:
+        exploit_intel_map = effective_exploit_intel(run)
         lines += ["### Findings overview", "", "| # | Urgency | Severity | Scanner | Title | Location / package | Finding ID | AI triage | Agent review |", "| ---: | --- | --- | --- | --- | --- | --- | --- | --- |"]
         sev_order_map = {"critical": 0, "high": 1, "medium": 2, "low": 3, "review": 4, "info": 5}
         ordered = sorted(
             range(len(findings)),
             key=lambda idx: (
-                compute_urgency_tier(findings[idx], agent_notes.get(idx) or notes.get(idx))["rankOrder"],
+                compute_urgency_tier(findings[idx], agent_notes.get(idx) or notes.get(idx), exploit_intel=exploit_intel_map)["rankOrder"],
                 sev_order_map.get(str(findings[idx].get("severity", "review")).strip().lower(), 4),
                 idx,
             ),
@@ -3557,7 +3713,7 @@ def render_report(root: Path, run: dict[str, Any], report_id: str, lifecycle_id:
         for display_num, index in enumerate(ordered, start=1):
             finding = findings[index]
             note = notes.get(index)
-            urgency = compute_urgency_tier(finding, agent_notes.get(index) or note)
+            urgency = compute_urgency_tier(finding, agent_notes.get(index) or note, exploit_intel=exploit_intel_map)
             classification = note.get("classification", "not assessed") if note else "not assessed"
             if note and note.get("floorHeld"):
                 classification += " (floor held)"
@@ -4265,12 +4421,13 @@ def build_findings_document(run: dict[str, Any], report_id: str, prior: dict[str
     host = {n["findingIndex"]: n for n in (run.get("hostAiTriage") or {}).get("findingNotes", []) if isinstance(n, dict) and isinstance(n.get("findingIndex"), int)}
     agent = {n["findingIndex"]: n for n in (run.get("agentReview") or {}).get("findingNotes", []) if isinstance(n, dict) and isinstance(n.get("findingIndex"), int)}
     records = []
+    exploit_intel_map = effective_exploit_intel(run)
     for index, finding in enumerate(findings):
         final = agent.get(index) or host.get(index)
         verdict = assessed_verdict(final)
         inj = detect_prompt_injection(finding)
         hard_ev, hard_basis = finding_has_hard_evidence(finding)
-        urgency = compute_urgency_tier(finding, final)
+        urgency = compute_urgency_tier(finding, final, exploit_intel=exploit_intel_map)
         record: dict[str, Any] = {
             "fingerprint": finding.get("fingerprint") or finding_fingerprint(finding),
             "findingId": finding.get("findingId"),
@@ -5143,6 +5300,15 @@ def dispatch(name: str, args: dict[str, Any]) -> dict[str, Any]:
                 out_adv["package"] = {"ecosystem": effective_eco or ecosystem, "name": package_name, "version": version}
             if intel_errors:
                 out_adv["exploitIntelErrors"] = intel_errors
+            if exploitation and args.get("reportDirectory") and args.get("runId"):
+                rd = report_directory(args.get("reportDirectory"))
+                run_id = str(args.get("runId"))
+                run = started_run(rd, run_id)
+                stored = dict(run.get("exploitIntel") or {})
+                stored.update(exploitation)
+                run["exploitIntel"] = stored
+                save_run(rd, run_id, run)
+                out_adv["persistedToRunId"] = run_id
             return content(out_adv)
         raise ValueError(f"unknown tool: {name}")
     except (ValueError, OSError, subprocess.TimeoutExpired) as exc:

@@ -148,7 +148,10 @@ Findings carry a deterministic **Fire / Smoke / Ice** urgency tier (`heat` and
 `heatReason`) alongside scanner severity so proof and known exploitation rank
 above raw CVSS. `security_advisory_lookup` (gated by `allowNetwork=true`)
 queries OSV and enriches CVE IDs with CISA KEV, FIRST EPSS, and ENISA EUVD
-exploitation intelligence (plus ransomware campaign flags).
+exploitation intelligence (plus ransomware campaign flags, gracefully recording
+HTTP 403/429 or per-CVE errors without failing the lookup). Passing `workspace`
+and `runId` persists `exploitIntel` on the active run so finalize uses live
+exploitation intel in Fire/Smoke/Ice `heat` scoring.
 
 Machine-readable verdicts in `findings.json` are authoritative; report prose
 does not change them. New reviews use `confirmed` (requires `evidenceQuote`,
@@ -184,7 +187,8 @@ rather than silently dropped. Secret-bearing paths remain withheld even with
 
 Scanner execution and `security_ingest` normalize all allowlisted code-scanner
 adapters (`semgrep`, `gosec`, `bandit`, `brakeman`, `gitleaks`, `kingfisher`
-offline scan, `kingfisher-validate` network-consented live validator,
+offline scan recommended alongside `gitleaks`, `kingfisher-validate` opt-in
+network-consented live validator,
 `trufflehog`, `detect-secrets`, `trivy-fs`, `osv-scanner`, `grype`, `syft` SBOM
 inventory without false vulnerabilities, `cargo-audit`, `cargo-deny`, `pip-audit`,
 `npm-audit`, `pnpm-audit`, `yarn-audit`, `govulncheck`, `bundler-audit`,
@@ -279,8 +283,8 @@ are loaded.
 ## Safety model
 
 Only allowlisted scanner executables run, always as an argv array without a
-shell, and MCP tool calls reject unknown arguments against `inputSchema` at
-runtime. AI receives the bounded payload produced by the MCP server. Strict-
+shell, and MCP tool calls validate arguments recursively against `inputSchema`
+at runtime. AI receives the bounded payload produced by the MCP server. Strict-
 redacted mode is the default; `trustedAi` may expand non-secret diagnostics
 after separate consent. Surgical secret redaction masks `Authorization`/`Bearer`
 headers, `Cookie`/`Set-Cookie`, session tokens, JWTs, URL embedded passwords,
@@ -290,7 +294,9 @@ OpenAI (`sk-`), SendGrid, Mailgun, Twilio, npm, PyPI, AWS (`AKIA`/`ASIA`),
 Azure Storage keys, Google (`AIza`, `GOCSPX-`) tokens, PEM blocks, and
 secret-bearing file paths in place while skipping obvious placeholders.
 `security_ai_triage_payload` attaches deduplicated `secretMetadata` (secret
-class, prefix, length, and per-session keyed HMAC fingerprint) plus explicit
+class, prefix, length, and per-session keyed HMAC fingerprint captured before
+redaction in `run_one`/`security_ingest` and preserved across
+`security_record_run`) plus explicit
 `cuts` truncation notices so the model keeps deduplication context without
 seeing raw secrets.
 

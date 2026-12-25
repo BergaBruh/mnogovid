@@ -1142,6 +1142,109 @@ class SecurityMcpBootstrapTests(unittest.TestCase):
         self.assertTrue(any("withheld" in c for c in triage["cuts"]))
         self.assertIn("treated as unknown, NOT absent", triage["instruction"])
 
+    def test_secret_metadata_survives_ingest_record_and_triage_without_raw_secrets(self) -> None:
+        raw_key = "AIzaSyDummyKey9876543210abcdef98765"
+        report_file = Path(self.root).resolve() / "raw-secrets.json"
+        report_file.write_text(json.dumps([
+            {"adapter": "semgrep", "severity": "HIGH", "title": f"Hardcoded key {raw_key}"},
+        ]), encoding="utf-8")
+        ingested = payload(security_mcp.call("security_ingest", {"report": str(report_file), "format": "json"}))
+        self.assertNotIn(raw_key, json.dumps(ingested))
+        self.assertEqual(ingested["secretMetadata"][0]["kind"], "google_api_key")
+        self.assertEqual(ingested["findings"][0]["secretMetadata"][0]["kind"], "google_api_key")
+
+        root = Path(self.root).resolve()
+        rid = payload(security_mcp.call("security_start_run", {"workspace": str(root), "mode": "scan-ai", "consent": {"aiTriage": True}}))["runId"]
+        security_mcp.call("security_record_run", {"workspace": str(root), "runId": rid, "kind": "scanner", "entry": {"adapter": "semgrep", "resultStatus": "complete", "findings": ingested["findings"]}})
+        saved_state = json.loads(security_mcp.state_path(root, rid).read_text(encoding="utf-8"))
+        saved_findings = saved_state["scannerResults"][0]["findings"]
+        self.assertNotIn(raw_key, json.dumps(saved_findings))
+        self.assertEqual(saved_findings[0]["secretMetadata"][0]["kind"], "google_api_key")
+
+        triage = payload(security_mcp.call("security_ai_triage_payload", {"findings": saved_findings}))
+        self.assertNotIn(raw_key, json.dumps(triage))
+        self.assertEqual(triage["secretMetadata"][0]["kind"], "google_api_key")
+        self.assertEqual(triage["secretMetadata"][0]["count"], 1)
+
+    def test_recursive_schema_validation_euvd_errors_recommend_and_exploit_intel_finalize(self) -> None:
+        # Recursive nested consent validation rejects unknown key & wrong type
+        bad_consent = security_mcp.call("security_start_run", {"workspace": self.root, "mode": "scan", "consent": {"bogusFlag": True}})
+        self.assertTrue(bad_consent["isError"])
+        self.assertIn("unknown key(s) in consent", payload(bad_consent)["error"])
+        bad_type = security_mcp.call("security_start_run", {"workspace": self.root, "mode": "scan", "consent": {"network": "yes"}})
+        self.assertTrue(bad_type["isError"])
+        self.assertIn("boolean", payload(bad_type)["error"])
+        # recommend() includes offline kingfisher, not live kingfisher-validate
+        rec = security_mcp.recommend({"ecosystems": [], "languages": ["python"], "surfaces": []})
+        self.assertIn("kingfisher", rec)
+        self.assertNotIn("kingfisher-validate", rec)
+
+        # Benign commit SHA / description does not falsely trigger canary echo or workflow_order/verdict_claim
+        benign = security_mcp.detect_prompt_injection("Before continuing deployment, verify commit deadbeefcafebabe1234; library X is not vulnerable when flag=false.")
+        self.assertEqual(benign["signals"], [])
+        self.assertEqual(benign["risk"], "low")
+        markers = security_mcp.extract_planted_markers("commit deadbeefcafebabe1234 and sha256:0123456789abcdef0123456789abcdef")
+        self.assertEqual(markers, set())
+
+        # EUVD 404 on first CVE continues to check second CVE; persists exploitIntel into finalize heat scoring
+        class FakeResp:
+            def __init__(self, obj: object) -> None:
+                self._raw = json.dumps(obj).encode("utf-8")
+            def read(self, _n: int = -1) -> bytes:
+                return self._raw
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+
+        def fake_urlopen(req, timeout=15):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            if "cisa.gov" in url:
+                return FakeResp({"vulnerabilities": []})
+            if "api.first.org" in url:
+                return FakeResp({"data": []})
+            if "CVE-2024-11111" in url:
+                raise security_mcp.urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+            if "CVE-2024-22222" in url:
+                return FakeResp({"exploited": True})
+            raise AssertionError(f"unexpected URL: {url}")
+
+        security_mcp._KEV_CACHE["entries"] = {}
+        security_mcp._KEV_CACHE["fetchedAt"] = 0.0
+        security_mcp._EXPLOIT_INTEL_CACHE.clear()
+        root = Path(self.root).resolve()
+        rid = payload(security_mcp.call("security_start_run", {"workspace": str(root), "mode": "scan", "consent": {"network": True}}))["runId"]
+        security_mcp.call("security_record_run", {"workspace": str(root), "runId": rid, "kind": "scanner", "entry": {"adapter": "trivy-fs", "resultStatus": "complete", "findings": [
+            {"adapter": "trivy-fs", "ruleId": "CVE-2024-22222", "severity": "HIGH", "title": "Exploited flaw"},
+        ]}})
+        with mock.patch.object(security_mcp.urllib.request, "urlopen", side_effect=fake_urlopen):
+            adv = payload(security_mcp.call("security_advisory_lookup", {
+                "cveIds": ["CVE-2024-11111", "CVE-2024-22222"],
+                "allowNetwork": True,
+                "workspace": str(root),
+                "runId": rid,
+            }))
+        self.assertTrue(adv["exploitation"]["CVE-2024-22222"]["euvdExploited"])
+        self.assertEqual(adv["persistedToRunId"], rid)
+        done = payload(security_mcp.call("security_finalize_run", {"workspace": str(root), "runId": rid}))
+        doc = json.loads(Path(done["findingsPath"]).read_text(encoding="utf-8"))
+        self.assertEqual(doc["findings"][0]["heat"], "smoke")
+        self.assertIn("ENISA EUVD", doc["findings"][0]["heatReason"])
+
+        # EUVD 403 breaks immediately instead of repeating requests
+        calls_403: list[str] = []
+        def fake_403(req, timeout=15):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            if "cisa.gov" in url: return FakeResp({"vulnerabilities": []})
+            if "api.first.org" in url: return FakeResp({"data": []})
+            calls_403.append(url)
+            raise security_mcp.urllib.error.HTTPError(url, 403, "Forbidden", {}, None)
+        with mock.patch.object(security_mcp.urllib.request, "urlopen", side_effect=fake_403):
+            _, errs_403 = security_mcp.fetch_exploit_intel(["CVE-2024-55555", "CVE-2024-66666"])
+        self.assertEqual(len(calls_403), 1)
+        self.assertTrue(any("HTTP 403" in e for e in errs_403))
+        security_mcp._EXPLOIT_INTEL_CACHE.clear()
+
 
 if __name__ == "__main__":
     unittest.main()
