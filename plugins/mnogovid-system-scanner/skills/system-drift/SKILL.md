@@ -22,7 +22,7 @@ changes) without executing scanners or modifying the host.
    `system_remote_prepare(approveConnection=true)` (passing optional
    `identityFile` without ever reading key contents or `~/.ssh/config`), then
    proxy `system_drift_diff`, `system_prior_runs`, and `system_read_run` through
-   `system_remote_call`. If the remote runner is outdated (expects `2.6.0`), ask
+   `system_remote_call`. If the remote runner is outdated (expects `2.7.0`), ask
    separately before `system_remote_authorize_deploy` and
    `system_remote_deploy_runner`.
 

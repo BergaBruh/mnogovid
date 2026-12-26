@@ -30,10 +30,19 @@ def installation_guide(missing: list[str], plan_guide: dict[str, object] | None 
         "packageManagers": [{"name": name, "executable": executable, "commandTemplate": command} for name, executable, command in PACKAGE_MANAGER_HINTS if shutil.which(executable)],
     }
     if isinstance(plan_guide, dict):
-        if "missingAdapters" in plan_guide:
-            guide["missingAdapters"] = plan_guide["missingAdapters"]
-        if "note" in plan_guide:
-            guide["note"] = plan_guide["note"]
+        for key in (
+            "osFamily",
+            "distroId",
+            "distroVersion",
+            "preferredPackageManager",
+            "setupSkill",
+            "missingAdapters",
+            "readyForSetupCount",
+            "configAttentionAdapters",
+            "note",
+        ):
+            if key in plan_guide:
+                guide[key] = plan_guide[key]
     return guide
 
 

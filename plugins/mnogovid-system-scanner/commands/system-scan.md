@@ -43,7 +43,7 @@ Before scanner-mode selection, complete bootstrap for the selected target.
    contents. Never
    call the nonexistent names `system-prepare-remote` or
    `mcp-prepare-system-remote`. Do not request a remote plugin path or Python
-   path. If the runner is missing or outdated (expects release `2.6.0`), ask a separate question: “May I
+   path. If the runner is missing or outdated (expects release `2.7.0`), ask a separate question: “May I
    deploy or update the Mnogovid runner under the remote user's
    `~/.local/share/mnogovid-system-scanner`?” Only after yes, call
    `system_remote_authorize_deploy` with `approveDeployment=true`, then consume
@@ -57,23 +57,51 @@ Before scanner-mode selection, complete bootstrap for the selected target.
    Call it again with `createProfile=true` (preserving `flag: "demo"` when
    requested) only after yes. If the profile is
    invalid, stop and report that it must be repaired explicitly. Show a separate
-   utility-readiness message: available adapters, missing adapters, detected
-   package managers, candidate package names, and install command templates.
+   utility-readiness message: detected OS (`pretty_name`, `osFamily`,
+   `preferredPackageManager`), available adapters, missing adapters (with
+   `sourceTier`, `skipReason`, and candidate packages), and installed adapters
+   needing configuration checks (`configAttentionAdapters`).
    For a remote target, obtain the same message through `system_remote_call`.
    Pass the current local working directory as `localReportDirectory` on every
    remote call; it is used only for the final local report mirror.
-    After scope selection, group readiness by selected scan group. For missing
-    executables needed by that scope, offer installation by the operator from
-    the distribution's official repository or the vendor's official source;
-    verify the source and package for this OS before suggesting commands.
-    Candidate names are not proof of availability or provenance. Do not offer
-    installation for excluded groups, redundant alternatives, or an existing
-    executable blocked only by missing sudo. Explain configuration/signature
-    problems separately. The plugin never installs; ask the operator to perform
-    any installation and rerun bootstrap/plan afterwards. They may instead
-    continue with explicit partial coverage. Never initialize an AIDE baseline
-    on a potentially compromised host.
-3. **Scope:** Before mode selection, show the `groups` from `system_plan` and
+   The MCP server never installs or configures tools. Before asking which
+   groups to scan, continue to step 3 (`system-setup`) so missing tools and
+   configurations can be handled per detected OS with explicit per-command
+   consent outside MCP (or skipped with explicit partial coverage).
+3. **Setup (optional, `system-setup` skill):** Between OS discovery
+   (**Bootstrap**) and scan-group selection (**Scope**), load and follow the
+   `system-setup` skill using `doctor` and `installationGuide`:
+   - Load its matching OS reference (`references/debian.md`,
+     `references/rhel.md`, or `references/arch.md`; for `suse`, `alpine`, or
+     `unknown`, state that no reference ships yet and verify against official
+     docs without guessing commands).
+   - Present missing installable tools (`installable == true`) grouped by scan
+     group with `sourceTier` (`official`, `epel`, `vendor-repo`,
+     `release-binary`, `aur`, `unknown`), plus `configAttentionAdapters`
+     (`clamav`, `aide`, `rkhunter`, `audit-rules`, `fail2ban-status`), and omit
+     `wrong_distro_family`, `runtime_not_detected`, `service_not_detected`, and
+     `missing_sudo` entries from install offers (never propose reinstalling an
+     existing executable blocked only by missing sudo, and never generate or
+     edit `/etc/sudoers` or `/etc/sudoers.d/*`).
+   - Offer to install and configure selected tools in the **main agent
+     session** via local shell or `ssh` (outside the read-only MCP server;
+     never inside `system-orchestrator`, which has `commandExecutionPolicy:
+     "off"`). Require an explicit, unambiguous yes before **each individual
+     command** after showing the exact literal command and side effects. For
+     remote targets, reuse only the user-supplied target and optional
+     `identityFile` with `-o ForwardAgent=no -o ForwardX11=no`; never read
+     `~/.ssh/config` or private key contents.
+   - Keep hard safety gates: never initialize an AIDE baseline on a potentially
+     compromised host or overwrite an existing baseline; run
+     `rkhunter --propupd` only on a known-clean host; never run blind
+     `curl | sh` installers; preserve ClamAV official docs and the
+     `clamav-mirror.ru` third-party caveat.
+   - After any approved install or config change, rerun `system_bootstrap`
+     (`createProfile=false`) before presenting **Scope**, and report what is
+     now available vs still missing or unconfigured. If the user skips setup
+     (or runs unattended without explicit approvals), proceed directly to
+     **Scope** with explicit partial coverage.
+4. **Scope:** Before mode selection, show the `groups` from `system_plan` and
    ask which groups to scan. Offer only groups with relevant adapters, marking
    unavailable/undetected groups explicitly:
    - **Host baseline** — hardening (`lynis`, `sshd-config`, `sysctl-security`, `systemd-security`, `apparmor-status`, `selinux-status`, `file-capabilities`), persistence (`systemd-enabled`, `systemd-timers`), runtime & package inventory (`osquery`, `host-packages-dpkg`, `host-packages-rpm`), audit, logs and kernel.
@@ -104,7 +132,7 @@ Before scanner-mode selection, complete bootstrap for the selected target.
     initialize a baseline on a potentially compromised host. The operator
     performs any setup separately; do not run setup through this plugin.
     If declined or unverified, continue only with explicit partial coverage.
-4. **Mode:** Only after successful bootstrap and scope selection, ask: “How should I analyze the evidence?” Present exactly these modes:
+5. **Mode:** Only after successful bootstrap and scope selection, ask: “How should I analyze the evidence?” Present exactly these modes:
    - **Adapters only** — reproducible local scanner evidence.
    - **Adapters + AI triage** — scanner evidence plus bounded, redacted host-AI
      classification.
@@ -144,14 +172,18 @@ early when the job finishes. Repeat system_record_job with the same jobId
 while recorded=false and resultStatus=running; do not use Bash sleep or restart
 system_run to wait. Show progress between calls. An API stream error does not
 prove a scanner stopped: retain runId/jobId and check the same job on recovery.
-Record all results and skips. Never install tools, request a sudo password,
-apply remediation, save a PCAP, expose a remote MCP port, copy credentials, or
-enable SSH agent forwarding. Root-required adapters may use `sudo -n` only
-after recorded root-privilege consent; a password prompt is an actionable gap.
+Record all results and skips. Never install tools via MCP, request a sudo
+password, edit sudoers, apply remediation, save a PCAP, expose a remote MCP
+port, copy credentials, or enable SSH agent forwarding. Root-required adapters
+may use `sudo -n` only after recorded root-privilege consent; a password prompt
+is an actionable gap.
 
 Do not run Bash, `ssh`, `which`, `command -v`, `ssh-keygen`, or any native file
-read to verify adapters or credentials; `system_doctor`/`system_plan` are the
-only readiness source and MCP tools are the only execution path. Valid
+read to verify adapters, discover targets, run scanners, or read credentials;
+`system_doctor`/`system_plan` are the only readiness source and MCP tools are
+the only scanner execution path. The sole exception for shell/`ssh` execution
+is step 3 (`system-setup`) in the main agent session after explicit per-command
+approval to install or configure user-selected utilities outside MCP. Valid
 recording tools are exactly `system_record_run` and `system_record_job` (or
 remote `system_remote_call` with those operation names); never invent a
 `registry_record` tool.

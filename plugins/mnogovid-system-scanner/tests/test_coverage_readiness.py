@@ -63,7 +63,133 @@ class CoverageReadinessTests(unittest.TestCase):
             self.assertEqual(out["adapterCatalogCount"], len(system_mcp.ADAPTERS))
             self.assertTrue(out["packageHintCoverage"])
             self.assertEqual(out["scanGroups"], list(system_mcp.SCAN_GROUPS))
-            self.assertIn("missingAdapters", out["installationGuide"])
+            guide = out["installationGuide"]
+            self.assertIn("missingAdapters", guide)
+            for key in ("osFamily", "distroId", "distroVersion", "preferredPackageManager", "setupSkill", "readyForSetupCount", "configAttentionAdapters"):
+                self.assertIn(key, guide)
+            self.assertEqual(guide["setupSkill"], "system-setup")
+
+    def test_detect_os_family(self):
+        cases = [
+            ({"id": "debian"}, "debian"),
+            ({"id": "ubuntu", "id_like": "debian"}, "debian"),
+            ({"id": "pop", "id_like": "ubuntu debian"}, "debian"),
+            ({"id": "fedora"}, "rhel"),
+            ({"id": "rocky", "id_like": "rhel centos fedora"}, "rhel"),
+            ({"id": "almalinux", "id_like": "rhel centos fedora"}, "rhel"),
+            ({"id": "amzn", "id_like": "centos rhel fedora"}, "rhel"),
+            ({"id": "arch"}, "arch"),
+            ({"id": "endeavouros", "id_like": "arch"}, "arch"),
+            ({"id": "customderiv", "id_like": "arch"}, "arch"),
+            ({"id": "opensuse-tumbleweed", "id_like": "opensuse suse"}, "suse"),
+            ({"id": "alpine"}, "alpine"),
+            ({"id": "mystery"}, "unknown"),
+            ({}, "unknown"),
+        ]
+        for os_release, expected in cases:
+            with self.subTest(os_release=os_release):
+                self.assertEqual(system_mcp.detect_os_family(os_release), expected)
+
+    def test_installation_guide_classifies_skip_reasons_source_tiers_and_config_attention(self):
+        arch_found = {
+            "os": {"id": "arch", "version_id": ""},
+            "packageManagers": ["pacman"],
+            "containerRuntimes": [],
+            "serviceHints": [],
+            "aiServiceHints": [],
+        }
+        runs = [
+            {"adapter": "clamav", "executable": "clamscan", "executableAvailable": True, "available": True},
+            {"adapter": "rkhunter", "executable": "rkhunter", "executableAvailable": True, "available": False},
+            {"adapter": "debsecan", "executable": "debsecan", "executableAvailable": False, "available": False},
+            {"adapter": "kube-bench", "executable": "kube-bench", "executableAvailable": False, "available": False},
+            {"adapter": "mysql-status", "executable": "mysqladmin", "executableAvailable": False, "available": False},
+            {"adapter": "ai-endpoint-probe", "executable": "curl", "executableAvailable": False, "available": False},
+            {"adapter": "trivy-rootfs", "executable": "trivy", "executableAvailable": False, "available": False},
+            {"adapter": "aide", "executable": "aide", "executableAvailable": False, "available": False},
+            {"adapter": "selinux-status", "executable": "sestatus", "executableAvailable": False, "available": False},
+        ]
+        guide = system_mcp.installation_guide(arch_found, runs)
+        self.assertEqual(guide["osFamily"], "arch")
+        self.assertEqual(guide["preferredPackageManager"], "pacman")
+        self.assertEqual(guide["setupSkill"], "system-setup")
+        self.assertEqual(guide["readyForSetupCount"], 3)
+        self.assertEqual([item["adapter"] for item in guide["configAttentionAdapters"]], ["clamav"])
+        self.assertTrue(guide["configAttentionAdapters"][0]["setup"]["configRequired"])
+
+        by_name = {item["adapter"]: item for item in guide["missingAdapters"]}
+        self.assertEqual(by_name["rkhunter"]["skipReason"], "missing_sudo")
+        self.assertFalse(by_name["rkhunter"]["installable"])
+        self.assertEqual(by_name["debsecan"]["skipReason"], "wrong_distro_family")
+        self.assertEqual(by_name["debsecan"]["sourceTier"], "not-applicable")
+        self.assertEqual(by_name["kube-bench"]["skipReason"], "runtime_not_detected")
+        self.assertEqual(by_name["mysql-status"]["skipReason"], "service_not_detected")
+        self.assertEqual(by_name["ai-endpoint-probe"]["skipReason"], "service_not_detected")
+        self.assertTrue(by_name["trivy-rootfs"]["installable"])
+        self.assertEqual(by_name["trivy-rootfs"]["sourceTier"], "official")
+        self.assertTrue(by_name["aide"]["installable"])
+        self.assertEqual(by_name["aide"]["sourceTier"], "aur")
+        self.assertTrue(by_name["aide"]["setup"]["baselineSensitive"])
+        self.assertEqual(by_name["selinux-status"]["sourceTier"], "unknown")
+
+        debian_found = {"os": {"id": "ubuntu", "version_id": "24.04", "id_like": "debian"}, "packageManagers": ["apt-get"]}
+        deb_guide = system_mcp.installation_guide(debian_found, [
+            {"adapter": "trivy-rootfs", "executable": "trivy", "executableAvailable": False, "available": False},
+            {"adapter": "rpm-verify", "executable": "rpm", "executableAvailable": False, "available": False},
+        ])
+        deb_by_name = {item["adapter"]: item for item in deb_guide["missingAdapters"]}
+        self.assertEqual(deb_by_name["trivy-rootfs"]["sourceTier"], "vendor-repo")
+        self.assertEqual(deb_by_name["rpm-verify"]["skipReason"], "wrong_distro_family")
+
+        rhel_found = {"os": {"id": "rocky", "version_id": "9", "id_like": "rhel centos fedora"}, "packageManagers": ["dnf"]}
+        rhel_guide = system_mcp.installation_guide(rhel_found, [
+            {"adapter": "clamav", "executable": "clamscan", "executableAvailable": False, "available": False},
+            {"adapter": "tshark-summary", "executable": "tshark", "executableAvailable": False, "available": False},
+        ])
+        rhel_by_name = {item["adapter"]: item for item in rhel_guide["missingAdapters"]}
+        self.assertEqual(rhel_by_name["clamav"]["sourceTier"], "epel")
+        self.assertEqual(rhel_by_name["tshark-summary"]["candidatePackages"]["dnf"], "wireshark-cli")
+
+        alpine_found = {"os": {"id": "alpine", "version_id": "3.20"}, "packageManagers": ["apk"]}
+        alpine_guide = system_mcp.installation_guide(alpine_found, [
+            {"adapter": "rkhunter", "executable": "rkhunter", "executableAvailable": False, "available": False},
+            {"adapter": "tshark-summary", "executable": "tshark", "executableAvailable": False, "available": False},
+            {"adapter": "lynis", "executable": "lynis", "executableAvailable": False, "available": False},
+        ])
+        alp_by_name = {item["adapter"]: item for item in alpine_guide["missingAdapters"]}
+        self.assertEqual(alp_by_name["rkhunter"]["sourceTier"], "unknown")
+        self.assertEqual(alp_by_name["lynis"]["sourceTier"], "unknown")
+        self.assertEqual(alp_by_name["tshark-summary"]["candidatePackages"]["apk"], "tshark")
+
+    def test_system_setup_skill_references_and_command_ordering(self):
+        root = Path(__file__).resolve().parents[1]
+        skill_dir = root / "skills" / "system-setup"
+        skill_text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("name: system-setup", skill_text)
+        for ref_name in ("debian.md", "rhel.md", "arch.md"):
+            ref_path = skill_dir / "references" / ref_name
+            self.assertTrue(ref_path.is_file(), f"missing reference {ref_path}")
+            self.assertIn(f"references/{ref_name}", skill_text)
+            ref_text = ref_path.read_text(encoding="utf-8")
+            self.assertNotIn("visudo", ref_text.lower())
+            self.assertNotIn("sudoers.d", ref_text.lower())
+            self.assertIn("https://docs.clamav.net/manual/Usage/SignatureManagement.html", ref_text)
+            self.assertIn("https://aide.github.io/doc/", ref_text)
+            self.assertIn("https://clamav-mirror.ru/", ref_text)
+            self.assertIn("potentially compromised host", ref_text)
+        self.assertIn("No sudoers changes", skill_text)
+        self.assertIn("ForwardAgent=no", skill_text)
+        self.assertIn("Never read `~/.ssh/config`", skill_text)
+        self.assertIn("system_bootstrap", skill_text)
+        self.assertNotIn("visudo", skill_text.lower())
+
+        for rel in ("commands/system-scan.md", "adapters/opencode/.opencode/commands/system-scan.md"):
+            text = (root / rel).read_text(encoding="utf-8")
+            boot_pos = text.index("**Bootstrap:**")
+            setup_pos = text.index("**Setup (optional, `system-setup` skill):**")
+            scope_pos = text.index("**Scope:**")
+            self.assertLess(boot_pos, setup_pos)
+            self.assertLess(setup_pos, scope_pos)
 
 
 if __name__ == "__main__":

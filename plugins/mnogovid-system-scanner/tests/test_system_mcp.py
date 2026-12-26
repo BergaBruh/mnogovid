@@ -958,7 +958,7 @@ class SystemMcpTests(unittest.TestCase):
         self.assertIn("system_drift_diff", remote_tool["inputSchema"]["properties"]["operation"]["enum"])
 
     def test_remote_runner_release_is_2_6_0(self) -> None:
-        self.assertEqual(system_mcp.REMOTE_RUNNER_RELEASE, "2.6.0")
+        self.assertEqual(system_mcp.REMOTE_RUNNER_RELEASE, "2.7.0")
 
     def test_new_adapters_metadata_flags_groups_and_recommendations(self) -> None:
         expected = {

@@ -69,6 +69,11 @@ client after installing an update.
 
 ### Skills
 
+- `system-setup` — optional OS-aware missing-tool installation and
+  configuration between `system_bootstrap` and scan-group selection (outside
+  the read-only MCP server, per-command shell/SSH consent, Debian/Ubuntu,
+  Fedora/RHEL/Alma/Rocky, and Arch/Manjaro/EndeavourOS references; no
+  `sudoers.d` edits).
 - `system-scan` — adapters-only consent-gated Linux host scan.
 - `system-scan-ai` — scan plus bounded host-AI triage (`strict-redacted` or
   separately consented `trustedAi`).
@@ -169,7 +174,7 @@ key, finds a Python 3 executable (`python3`, `python`, or a common absolute
 path). The non-interactive probe adds `$HOME/.local/bin`, `/usr/local/bin`,
 `/usr/bin`, and `/bin` to the remote PATH before checking names, then checks
 the fixed runner path under `~/.local/share/mnogovid-system-scanner` (expected
-remote runner release: `2.6.0`). If the runner is absent or outdated, it
+remote runner release: `2.7.0`). If the runner is absent or outdated, it
 separately asks before deploying or updating it.
 There is no remote MCP port, remote path, Python path, or local TOML to manage.
 The workflow passes the current local report directory to the bridge. Scanner
@@ -291,12 +296,17 @@ can be unavailable when a service is not local, its socket is inaccessible, or
 it requires credentials; such a result is a coverage gap, not a clean bill of
 health.
 
-Before choosing an analysis mode, bootstrap sends a separate utility-readiness
-message. It lists every available and missing adapter, detected package managers,
-candidate package names, and install command templates. The same readiness
-message is collected from a remote host through the SSH runner. Package names
-are candidates and must be verified for the target distribution; the plugin
-never installs utilities itself.
+Before choosing scan groups or an analysis mode, bootstrap returns
+`osFamily`, `distroId`, `distroVersion`, `preferredPackageManager`, available
+and missing adapters (annotated with `sourceTier`, `skipReason`, `installable`,
+and per-tool `setup` hints), and `configAttentionAdapters` for already
+installed tools that still need configuration or baseline checks (`clamav`,
+`aide`, `rkhunter`, `audit-rules`, `fail2ban-status`). The same readiness payload
+is collected from a remote host through the SSH runner. The MCP server itself
+never installs or configures utilities; in the main agent session, the optional
+`system-setup` skill sits between bootstrap discovery and scope selection and
+offers consent-gated per-command setup via shell or SSH (without `sudoers.d`
+changes).
 
 The workflow then asks which scan groups to enable (`host`, `malware`,
 `integrity`, `containers`, `services`, `network`, and `traffic`). `system_plan`
@@ -466,6 +476,6 @@ Licensed under the Apache License 2.0.
   read-only access through normal system administration, then rerun bootstrap.
 - **Remote runner unavailable or outdated:** verify only the SSH alias and
   known host key, then rerun the remote bootstrap. It finds Python automatically
-  and asks before deploying or updating the fixed runner (`2.6.0`).
+  and asks before deploying or updating the fixed runner (`2.7.0`).
 - **No findings:** a completed set of checks cannot prove the absence of
   compromise, unseen traffic, or kernel-level stealth. Review coverage gaps.

@@ -13,7 +13,11 @@ creating a missing profile. Select adapters-only, AI-triage, or review mode
 before starting the lifecycle. Collect separate consent, preview each command,
 and run only its argv-identical preview with the active `runId`. Never install
 tools, execute shell text, remediate the host, or treat incomplete coverage as
-clean. For active port and crypto probes (`nmap-local`, `testssl-local`,
+clean. If missing or unconfigured tools should be installed or configured
+between `system_bootstrap` and `scopeGroups` selection, hand that optional
+step back to the main agent session using the `system-setup` skill (never run
+installs or edit configs inside `system-orchestrator` or the MCP server, and
+never touch `sudoers`). For active port and crypto probes (`nmap-local`, `testssl-local`,
 `sshamble-local`, `openssl-pqc-probe`), require an authorized literal IP
 (enforcing metadata, link-local, printer-port, and profile `excludedTargets`
 guards); `ai-endpoint-probe` targets localhost only under `serviceProbe`
@@ -40,7 +44,7 @@ read-only with exactly `system_remote_prepare(approveConnection=true)`; never
 invent hyphenated tool names such as `system-prepare-remote`;
 if a custom local key was provided, pass only its `identityFile` path on every
 remote operation; never read the key contents.
-If its runner is missing or version-mismatched (expects release `2.6.0`),
+If its runner is missing or version-mismatched (expects release `2.7.0`),
 ask separately before authorizing and consuming a one-time deployment ticket.
 If a command returns a `jobId`, use `system_record_job` to poll and record its
 normalized result without constructing JSON manually. Then proxy every remote lifecycle operation through

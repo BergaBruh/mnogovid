@@ -87,8 +87,11 @@ preview and all lifecycle checks remain mandatory.
 
 1. Resolve an existing report directory; never use `/` as that directory.
 2. Call `system_bootstrap` with `createProfile=false`. Ask before creating a
-   missing profile; stop on an invalid profile. Use its doctor result, then call
-   `system_plan`.
+   missing profile; stop on an invalid profile. Before presenting scan groups,
+   run the optional `system-setup` skill if missing installable tools or
+   unconfigured adapters (`configAttentionAdapters`) are reported, then rerun
+   `system_bootstrap` after any approved setup. Use its doctor result, then
+   call `system_plan`.
 3. Present `system_plan.groups` and ask which groups to scan: host baseline,
    malware/rootkits, integrity/CVEs, containers, services/databases, network
    exposure, and traffic. Mark groups with no detected runtime/service as
@@ -121,7 +124,7 @@ preview and all lifecycle checks remain mandatory.
    including Fire/Smoke/Ice urgency tiers and a "Changes since previous run"
    section when a prior baseline exists.
 
-For a remote target (expects remote runner release `2.6.0`), pass the local
+For a remote target (expects remote runner release `2.7.0`), pass the local
 working directory as `localReportDirectory` on `system_remote_call`.
 Finalization returns the redacted report and the bridge mirrors `result.md`,
 `findings.json`, `results.sarif`, and `cbom.json` under that local directory;
@@ -155,7 +158,10 @@ runId/jobId while running; use 0 for an immediate check. Do not invoke shell
 sleep or restart a scanner to wait. Keep those IDs for recovery after a chat
 or API interruption and report progress between calls.
 
-- Never install packages, run remediation, quarantine files, or write PCAPs.
+- The MCP server never installs packages, runs remediation, quarantines files,
+  or writes PCAPs. Optional OS-aware installation and configuration belong
+  solely to the consent-gated `system-setup` skill outside MCP (per-command
+  approval, no `sudoers.d` changes).
 - Never run arbitrary commands or a shell; use only the adapter allowlist.
 - Every execution requires the current lifecycle `runId` and an argv-identical
   recorded preview.

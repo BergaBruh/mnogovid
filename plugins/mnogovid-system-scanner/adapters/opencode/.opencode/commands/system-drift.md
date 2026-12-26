@@ -14,7 +14,7 @@ command arguments; resolve the current `reportDirectory` (never `/`), optional
    `<ssh-target>` and inspect whether the Mnogovid runner is ready?” and call
    `system_remote_prepare(approveConnection=true)` only after yes (passing
    optional `identityFile` without ever reading key contents). Proxy remote
-   read-only calls through `system_remote_call` (expects runner `2.6.0`; ask
+   read-only calls through `system_remote_call` (expects runner `2.7.0`; ask
    separately before `system_remote_authorize_deploy` /
    `system_remote_deploy_runner` if outdated). Never mix local and remote data
    in one analysis.

@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "mnogovid",
   "displayName": "Mnogovid Security Scanners",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "description": "Consent-gated workspace code security and Linux host security scanning with local, AI-assisted, and independent-agent triage modes.",
   "author": {
     "name": "BergaBruh",

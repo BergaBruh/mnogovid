@@ -47,7 +47,7 @@ DEMO_FLAG = "demo"
 REMOTE_RUNNER_DIR = "~/.local/share/mnogovid-system-scanner"
 REMOTE_RUNNER_SCRIPT = REMOTE_RUNNER_DIR + "/system_mcp.py"
 REMOTE_RUNNER_VERSION = REMOTE_RUNNER_DIR + "/version"
-REMOTE_RUNNER_RELEASE = "2.6.0"
+REMOTE_RUNNER_RELEASE = "2.7.0"
 REMOTE_TIMEOUT = 3600
 TRUSTED_BIN_DIRS = ("/usr/sbin", "/usr/bin", "/sbin", "/bin", "/usr/local/sbin", "/usr/local/bin")
 SCAN_GROUPS = {
@@ -69,11 +69,11 @@ PACKAGE_MANAGER_TEMPLATES = {
     "apk": "sudo apk add <package>",
 }
 PACKAGE_HINTS = {
-    "lynis": {"apt-get": "lynis", "dnf": "lynis", "pacman": "lynis"},
-    "clamav": {"apt-get": "clamav", "dnf": "clamav", "pacman": "clamav"},
-    "rkhunter": {"apt-get": "rkhunter", "dnf": "rkhunter", "pacman": "rkhunter"},
-    "chkrootkit": {"apt-get": "chkrootkit", "dnf": "chkrootkit", "pacman": "chkrootkit"},
-    "aide": {"apt-get": "aide", "dnf": "aide", "pacman": "aide"},
+    "lynis": {"apt-get": "lynis", "dnf": "lynis", "yum": "lynis", "pacman": "lynis", "zypper": "lynis"},
+    "clamav": {"apt-get": "clamav", "dnf": "clamav", "yum": "clamav", "pacman": "clamav", "zypper": "clamav", "apk": "clamav"},
+    "rkhunter": {"apt-get": "rkhunter", "dnf": "rkhunter", "yum": "rkhunter", "pacman": "rkhunter", "zypper": "rkhunter"},
+    "chkrootkit": {"apt-get": "chkrootkit", "dnf": "chkrootkit", "yum": "chkrootkit", "pacman": "chkrootkit", "zypper": "chkrootkit"},
+    "aide": {"apt-get": "aide", "dnf": "aide", "yum": "aide", "pacman": "aide", "zypper": "aide", "apk": "aide"},
     "debsecan": {"apt-get": "debsecan"},
     "rpm-verify": {"dnf": "rpm", "yum": "rpm", "zypper": "rpm"},
     "debsums": {"apt-get": "debsums"},
@@ -84,7 +84,7 @@ PACKAGE_HINTS = {
     "systemd-timers": {"apt-get": "systemd", "dnf": "systemd", "yum": "systemd", "pacman": "systemd", "zypper": "systemd"},
     "iptables": {"apt-get": "iptables", "dnf": "iptables", "yum": "iptables", "pacman": "iptables", "zypper": "iptables", "apk": "iptables"},
     "ufw": {"apt-get": "ufw", "dnf": "ufw", "pacman": "ufw", "zypper": "ufw"},
-    "audit-rules": {"apt-get": "auditd", "dnf": "audit", "yum": "audit", "pacman": "audit", "zypper": "audit"},
+    "audit-rules": {"apt-get": "auditd", "dnf": "audit", "yum": "audit", "pacman": "audit", "zypper": "audit", "apk": "audit"},
     "journal-warnings": {"apt-get": "systemd", "dnf": "systemd", "yum": "systemd", "pacman": "systemd", "zypper": "systemd"},
     "kernel-modules": {"apt-get": "kmod", "dnf": "kmod", "yum": "kmod", "pacman": "kmod", "zypper": "kmod", "apk": "kmod"},
     "sshd-config": {"apt-get": "openssh-server", "dnf": "openssh-server", "yum": "openssh-server", "pacman": "openssh", "zypper": "openssh", "apk": "openssh-server"},
@@ -98,19 +98,19 @@ PACKAGE_HINTS = {
     "trivy-rootfs": {"apt-get": "trivy", "dnf": "trivy", "pacman": "trivy"},
     "apache-config": {"apt-get": "apache2", "dnf": "httpd", "yum": "httpd", "pacman": "apache", "zypper": "apache2"},
     "kube-bench": {"apt-get": "kube-bench", "dnf": "kube-bench", "pacman": "kube-bench"},
-    "nmap-local": {"apt-get": "nmap", "dnf": "nmap", "pacman": "nmap"},
-    "tshark-summary": {"apt-get": "tshark", "dnf": "wireshark-cli", "pacman": "wireshark-cli"},
+    "nmap-local": {"apt-get": "nmap", "dnf": "nmap", "yum": "nmap", "pacman": "nmap", "zypper": "nmap", "apk": "nmap"},
+    "tshark-summary": {"apt-get": "tshark", "dnf": "wireshark-cli", "yum": "wireshark-cli", "pacman": "wireshark-cli", "zypper": "wireshark", "apk": "tshark"},
     "trivy-image": {"apt-get": "trivy", "dnf": "trivy", "pacman": "trivy"},
     "grype-image": {"apt-get": "grype", "dnf": "grype", "pacman": "grype"},
     "dockle-image": {"apt-get": "dockle", "dnf": "dockle", "pacman": "dockle"},
-    "docker-containers": {"apt-get": "docker.io", "dnf": "docker", "pacman": "docker"},
-    "docker-security-options": {"apt-get": "docker.io", "dnf": "docker", "pacman": "docker"},
-    "docker-inspect": {"apt-get": "docker.io", "dnf": "docker", "pacman": "docker"},
-    "podman-containers": {"apt-get": "podman", "dnf": "podman", "pacman": "podman"},
-    "nginx-config": {"apt-get": "nginx", "dnf": "nginx", "pacman": "nginx"},
-    "mysql-status": {"apt-get": "mariadb-client", "dnf": "mariadb", "pacman": "mariadb-clients"},
-    "postgres-status": {"apt-get": "postgresql-client", "dnf": "postgresql", "pacman": "postgresql"},
-    "redis-info": {"apt-get": "redis-tools", "dnf": "redis", "pacman": "redis"},
+    "docker-containers": {"apt-get": "docker.io", "dnf": "docker", "pacman": "docker", "zypper": "docker", "apk": "docker"},
+    "docker-security-options": {"apt-get": "docker.io", "dnf": "docker", "pacman": "docker", "zypper": "docker", "apk": "docker"},
+    "docker-inspect": {"apt-get": "docker.io", "dnf": "docker", "pacman": "docker", "zypper": "docker", "apk": "docker"},
+    "podman-containers": {"apt-get": "podman", "dnf": "podman", "pacman": "podman", "zypper": "podman", "apk": "podman"},
+    "nginx-config": {"apt-get": "nginx", "dnf": "nginx", "yum": "nginx", "pacman": "nginx", "zypper": "nginx", "apk": "nginx"},
+    "mysql-status": {"apt-get": "mariadb-client", "dnf": "mariadb", "pacman": "mariadb-clients", "zypper": "mariadb-client", "apk": "mariadb-client"},
+    "postgres-status": {"apt-get": "postgresql-client", "dnf": "postgresql", "pacman": "postgresql", "zypper": "postgresql", "apk": "postgresql-client"},
+    "redis-info": {"apt-get": "redis-tools", "dnf": "redis", "pacman": "redis", "zypper": "redis", "apk": "redis"},
     "mongodb-status": {"apt-get": "mongodb-mongosh", "dnf": "mongodb-mongosh", "pacman": "mongodb-mongosh"},
     "clickhouse-version": {"apt-get": "clickhouse-client", "dnf": "clickhouse-client", "pacman": "clickhouse-client"},
     "host-packages-dpkg": {"apt-get": "dpkg"},
@@ -119,6 +119,210 @@ PACKAGE_HINTS = {
     "sshamble-local": {"apt-get": "sshamble", "dnf": "sshamble", "pacman": "sshamble"},
     "openssl-pqc-probe": {"apt-get": "openssl", "dnf": "openssl", "yum": "openssl", "pacman": "openssl", "zypper": "openssl", "apk": "openssl"},
     "ai-endpoint-probe": {"apt-get": "curl", "dnf": "curl", "yum": "curl", "pacman": "curl", "zypper": "curl", "apk": "curl"},
+}
+
+SETUP_HINTS: dict[str, dict[str, Any]] = {
+    "clamav": {
+        "configRequired": True,
+        "networkSetup": True,
+        "baselineSensitive": False,
+        "summary": "Verify freshclam.conf (comment out Example if present), run freshclam to fetch signatures, and optionally enable clamav-freshclam.service (or clamav-freshclam-once.timer on Arch).",
+        "docsUrl": "https://docs.clamav.net/manual/Usage/SignatureManagement.html",
+    },
+    "aide": {
+        "configRequired": True,
+        "networkSetup": False,
+        "baselineSensitive": True,
+        "summary": "Review aide.conf and confirm a known-clean trusted host before initializing the baseline; never overwrite an existing baseline or initialize one on a potentially compromised host.",
+        "docsUrl": "https://aide.github.io/doc/",
+    },
+    "rkhunter": {
+        "configRequired": True,
+        "networkSetup": True,
+        "baselineSensitive": True,
+        "summary": "Review /etc/rkhunter.conf (on Debian/Ubuntu set MIRRORS_MODE=0, UPDATE_MIRRORS=1, WEB_CMD=\"\" before --update), run rkhunter --update, and run --propupd only on a known-clean baseline.",
+        "docsUrl": "https://rkhunter.sourceforge.net/",
+    },
+    "audit-rules": {
+        "configRequired": True,
+        "networkSetup": False,
+        "baselineSensitive": False,
+        "summary": "Place audit rules under /etc/audit/rules.d/, load them with augenrules --load, and enable auditd.service.",
+    },
+    "fail2ban-status": {
+        "configRequired": True,
+        "networkSetup": False,
+        "baselineSensitive": False,
+        "summary": "Configure local jails in /etc/fail2ban/jail.local (avoid editing jail.conf) and enable fail2ban.service.",
+    },
+    "debsecan": {
+        "configRequired": False,
+        "networkSetup": True,
+        "baselineSensitive": False,
+        "summary": "Debian/Ubuntu-only advisory feed; refreshing advisory data uses the network.",
+    },
+    "trivy-rootfs": {
+        "configRequired": False,
+        "networkSetup": True,
+        "baselineSensitive": False,
+        "summary": "Install from official Aqua Security apt/rpm repo (Debian/Ubuntu/RHEL/Fedora) or [extra] (Arch); downloads vulnerability DB over the network on scan.",
+        "docsUrl": "https://trivy.dev/latest/getting-started/installation/",
+    },
+    "trivy-image": {
+        "configRequired": False,
+        "networkSetup": True,
+        "baselineSensitive": False,
+        "summary": "Install from official Aqua Security apt/rpm repo (Debian/Ubuntu/RHEL/Fedora) or [extra] (Arch); downloads vulnerability DB over the network on scan.",
+        "docsUrl": "https://trivy.dev/latest/getting-started/installation/",
+    },
+    "grype-image": {
+        "configRequired": False,
+        "networkSetup": True,
+        "baselineSensitive": False,
+        "summary": "Not in standard apt/dnf/pacman repos; install from Anchore official release, Snap (Ubuntu), or AUR (Arch) after verifying provenance.",
+        "docsUrl": "https://github.com/anchore/grype",
+    },
+    "dockle-image": {
+        "configRequired": False,
+        "networkSetup": False,
+        "baselineSensitive": False,
+        "summary": "Not in standard apt/dnf/pacman repos; install from official GitHub release binary or AUR (Arch) after verifying checksums.",
+        "docsUrl": "https://github.com/goodwithtech/dockle",
+    },
+    "osquery": {
+        "configRequired": False,
+        "networkSetup": False,
+        "baselineSensitive": False,
+        "summary": "Not in standard apt/dnf/pacman repos; install from official pkg.osquery.io repo or AUR (Arch).",
+        "docsUrl": "https://osquery.readthedocs.io/en/stable/installation/install-linux/",
+    },
+    "kube-bench": {
+        "configRequired": False,
+        "networkSetup": False,
+        "baselineSensitive": False,
+        "summary": "Not in standard distro repos; install official .deb/.rpm release from Aqua Security GitHub Releases (Kubernetes nodes only).",
+        "docsUrl": "https://aquasecurity.github.io/kube-bench/latest/installation/",
+    },
+    "sshamble-local": {
+        "configRequired": False,
+        "networkSetup": False,
+        "baselineSensitive": False,
+        "summary": "Not in standard distro repos; build or install from official runZeroInc/sshamble repository.",
+        "docsUrl": "https://github.com/runZeroInc/sshamble",
+    },
+    "chkrootkit": {
+        "configRequired": False,
+        "networkSetup": False,
+        "baselineSensitive": False,
+        "summary": "Standard repo on Debian/Ubuntu; EPEL on RHEL/Alma/Rocky; AUR-only on Arch.",
+    },
+    "needrestart": {
+        "configRequired": False,
+        "networkSetup": False,
+        "baselineSensitive": False,
+        "summary": "Standard repo on Debian/Ubuntu; verify availability on Fedora/RHEL; AUR-only on Arch.",
+    },
+    "tshark-summary": {
+        "configRequired": False,
+        "networkSetup": False,
+        "baselineSensitive": False,
+        "summary": "CLI capture package is tshark (Debian/Ubuntu/Alpine), wireshark-cli (Fedora/RHEL/Arch), or wireshark (openSUSE).",
+    },
+}
+
+REPO_AVAILABILITY: dict[str, dict[str, str]] = {
+    "trivy-rootfs": {"debian": "vendor-repo", "rhel": "vendor-repo", "arch": "official"},
+    "trivy-image": {"debian": "vendor-repo", "rhel": "vendor-repo", "arch": "official"},
+    "osquery": {"debian": "vendor-repo", "rhel": "vendor-repo", "arch": "aur"},
+    "grype-image": {"debian": "release-binary", "rhel": "release-binary", "arch": "aur"},
+    "dockle-image": {"debian": "release-binary", "rhel": "release-binary", "arch": "aur"},
+    "kube-bench": {"debian": "release-binary", "rhel": "release-binary", "arch": "release-binary"},
+    "sshamble-local": {"debian": "release-binary", "rhel": "release-binary", "arch": "release-binary"},
+    "chkrootkit": {"debian": "official", "rhel": "epel", "arch": "aur"},
+    "aide": {"debian": "official", "rhel": "epel", "arch": "aur"},
+    "needrestart": {"debian": "official", "rhel": "official", "arch": "aur"},
+    "clamav": {"debian": "official", "rhel": "epel", "arch": "official", "suse": "official", "alpine": "official"},
+    "rkhunter": {"debian": "official", "rhel": "epel", "arch": "official", "suse": "official"},
+    "lynis": {"debian": "official", "rhel": "epel", "arch": "official", "suse": "official"},
+    "fail2ban-status": {"debian": "official", "rhel": "epel", "arch": "official", "suse": "official", "alpine": "official"},
+    "testssl-local": {"debian": "official", "rhel": "epel", "arch": "official"},
+    "selinux-status": {"arch": "unknown"},
+    "debsecan": {"debian": "official"},
+    "debsums": {"debian": "official"},
+    "host-packages-dpkg": {"debian": "official"},
+    "rpm-verify": {"rhel": "official", "suse": "official"},
+    "host-packages-rpm": {"rhel": "official", "suse": "official"},
+}
+
+DISTRO_FAMILY_ADAPTERS: dict[str, set[str]] = {
+    "debsecan": {"debian"},
+    "debsums": {"debian"},
+    "host-packages-dpkg": {"debian"},
+    "rpm-verify": {"rhel", "suse"},
+    "host-packages-rpm": {"rhel", "suse"},
+}
+
+_OS_FAMILY_IDS: dict[str, str] = {
+    "debian": "debian",
+    "ubuntu": "debian",
+    "linuxmint": "debian",
+    "pop": "debian",
+    "kali": "debian",
+    "raspbian": "debian",
+    "elementary": "debian",
+    "zorin": "debian",
+    "mx": "debian",
+    "parrot": "debian",
+    "devuan": "debian",
+    "proxmox": "debian",
+    "fedora": "rhel",
+    "rhel": "rhel",
+    "centos": "rhel",
+    "almalinux": "rhel",
+    "rocky": "rhel",
+    "ol": "rhel",
+    "amzn": "rhel",
+    "scientific": "rhel",
+    "nobara": "rhel",
+    "eurolinux": "rhel",
+    "arch": "arch",
+    "archlinux": "arch",
+    "manjaro": "arch",
+    "endeavouros": "arch",
+    "cachyos": "arch",
+    "garuda": "arch",
+    "artix": "arch",
+    "arcolinux": "arch",
+    "opensuse": "suse",
+    "opensuse-tumbleweed": "suse",
+    "opensuse-leap": "suse",
+    "suse": "suse",
+    "sles": "suse",
+    "sled": "suse",
+    "alpine": "alpine",
+}
+
+_PREFERRED_PM_ORDER = ("apt-get", "dnf", "yum", "pacman", "zypper", "apk")
+
+_SERVICE_HINT_ADAPTERS: dict[str, set[str]] = {
+    "nginx-config": {"nginx"},
+    "apache-config": {"apache2", "httpd"},
+    "mysql-status": {"mysqld", "mariadbd"},
+    "postgres-status": {"postgres"},
+    "redis-info": {"redis-server"},
+    "mongodb-status": {"mongod"},
+    "clickhouse-version": {"clickhouse-server"},
+}
+
+_CONTAINER_ADAPTER_RUNTIMES: dict[str, set[str]] = {
+    "docker-containers": {"docker"},
+    "docker-security-options": {"docker"},
+    "docker-inspect": {"docker"},
+    "trivy-image": {"docker"},
+    "grype-image": {"docker"},
+    "dockle-image": {"docker"},
+    "podman-containers": {"podman"},
+    "kube-bench": {"kubectl", "kubelet"},
 }
 
 
@@ -632,6 +836,19 @@ def read_os_release() -> dict[str, str]:
     return data
 
 
+def detect_os_family(os_release: dict[str, Any] | None) -> str:
+    if not isinstance(os_release, dict):
+        return "unknown"
+    distro_id = str(os_release.get("id") or "").strip().lower()
+    if distro_id in _OS_FAMILY_IDS:
+        return _OS_FAMILY_IDS[distro_id]
+    id_like = str(os_release.get("id_like") or "").strip().lower()
+    for token in id_like.split():
+        if token in _OS_FAMILY_IDS:
+            return _OS_FAMILY_IDS[token]
+    return "unknown"
+
+
 def discover_host() -> dict[str, Any]:
     os_release = read_os_release()
     package_managers = [name for name in ("apt-get", "dnf", "yum", "pacman", "zypper", "apk", "rpm", "dpkg") if shutil.which(name)]
@@ -662,7 +879,7 @@ def discover_host() -> dict[str, Any]:
         if name in ai_service_names:
             ai_hints.add(name)
             service_hints.add(name)
-    return {"os": os_release, "packageManagers": package_managers, "containerRuntimes": runtimes, "serviceHints": sorted(service_hints), "aiServiceHints": sorted(ai_hints), "surfaces": sorted(set(surfaces)), "kernel": {"release": platform.release(), "machine": platform.machine()}}
+    return {"os": os_release, "osFamily": detect_os_family(os_release), "packageManagers": package_managers, "containerRuntimes": runtimes, "serviceHints": sorted(service_hints), "aiServiceHints": sorted(ai_hints), "surfaces": sorted(set(surfaces)), "kernel": {"release": platform.release(), "machine": platform.machine()}}
 
 
 def recommend_host(found: dict[str, Any]) -> list[str]:
@@ -715,14 +932,83 @@ def scope_summary(runs: list[dict[str, Any]], found: dict[str, Any]) -> list[dic
     return summary
 
 
+def _adapter_skip_reason(adapter: str, run: dict[str, Any], os_family: str, found: dict[str, Any]) -> str | None:
+    if run.get("executableAvailable"):
+        return "missing_sudo"
+    allowed_families = DISTRO_FAMILY_ADAPTERS.get(adapter)
+    if allowed_families and os_family != "unknown" and os_family not in allowed_families:
+        return "wrong_distro_family"
+    required_runtimes = _CONTAINER_ADAPTER_RUNTIMES.get(adapter)
+    runtimes = set(found.get("containerRuntimes", []))
+    if required_runtimes and not (runtimes & required_runtimes):
+        return "runtime_not_detected"
+    required_services = _SERVICE_HINT_ADAPTERS.get(adapter)
+    services = set(found.get("serviceHints", []))
+    if required_services and not (services & required_services):
+        return "service_not_detected"
+    if adapter == "ai-endpoint-probe" and not found.get("aiServiceHints"):
+        return "service_not_detected"
+    return None
+
+
+def _adapter_source_tier(adapter: str, os_family: str, preferred_pm: str | None = None) -> str:
+    family_map = REPO_AVAILABILITY.get(adapter)
+    if family_map and os_family in family_map:
+        return family_map[os_family]
+    if os_family != "unknown" and adapter in DISTRO_FAMILY_ADAPTERS and os_family not in DISTRO_FAMILY_ADAPTERS[adapter]:
+        return "not-applicable"
+    if os_family == "unknown":
+        return "unknown"
+    hints = PACKAGE_HINTS.get(adapter, {})
+    if preferred_pm and preferred_pm in hints:
+        return "official"
+    if not preferred_pm and hints:
+        return "official"
+    return "unknown"
+
+
 def installation_guide(found: dict[str, Any], runs: list[dict[str, Any]]) -> dict[str, Any]:
+    os_release = found.get("os") if isinstance(found.get("os"), dict) else {}
+    os_family = str(found.get("osFamily") or detect_os_family(os_release))
+    distro_id = str(os_release.get("id") or "").strip().lower()
+    distro_version = str(os_release.get("version_id") or "").strip()
     managers = [name for name in found.get("packageManagers", []) if name in PACKAGE_MANAGER_TEMPLATES]
+    preferred_pm = next((name for name in _PREFERRED_PM_ORDER if name in managers), None)
     missing = []
+    config_attention = []
     for run in runs:
-        if run["available"]: continue
-        packages = {manager: PACKAGE_HINTS.get(run["adapter"], {}).get(manager) for manager in managers}
-        missing.append({"adapter":run["adapter"],"group":adapter_group(run["adapter"]),"executable":run["executable"],"executableAvailable":run.get("executableAvailable"),"candidatePackages":{key:value for key,value in packages.items() if value}})
-    return {"packageManagers":[{"name":name,"commandTemplate":PACKAGE_MANAGER_TEMPLATES[name]} for name in managers],"missingAdapters":missing,"note":"Package names are unverified candidates, not proof of an official source. Verify the distribution's official repository or vendor documentation before proposing installation. Do not install for excluded groups or when the executable exists but privileges are unavailable. The scanner never installs utilities itself."}
+        adapter = run["adapter"]
+        setup = dict(SETUP_HINTS[adapter]) if adapter in SETUP_HINTS else None
+        if run["available"]:
+            if setup and setup.get("configRequired"):
+                config_attention.append({"adapter": adapter, "group": adapter_group(adapter), "executable": run["executable"], "setup": setup})
+            continue
+        packages = {manager: PACKAGE_HINTS.get(adapter, {}).get(manager) for manager in managers}
+        skip_reason = _adapter_skip_reason(adapter, run, os_family, found)
+        missing.append({
+            "adapter": adapter,
+            "group": adapter_group(adapter),
+            "executable": run["executable"],
+            "executableAvailable": run.get("executableAvailable"),
+            "candidatePackages": {key: value for key, value in packages.items() if value},
+            "skipReason": skip_reason,
+            "installable": skip_reason is None,
+            "sourceTier": _adapter_source_tier(adapter, os_family, preferred_pm),
+            "setup": setup,
+        })
+    ready_for_setup = sum(1 for item in missing if item["installable"])
+    return {
+        "osFamily": os_family,
+        "distroId": distro_id,
+        "distroVersion": distro_version,
+        "preferredPackageManager": preferred_pm,
+        "setupSkill": "system-setup",
+        "packageManagers": [{"name": name, "commandTemplate": PACKAGE_MANAGER_TEMPLATES[name]} for name in managers],
+        "missingAdapters": missing,
+        "readyForSetupCount": ready_for_setup,
+        "configAttentionAdapters": config_attention,
+        "note": "Package names are candidates; verify official repository, EPEL, vendor repo, release checksum, or AUR provenance before installing. Do not reinstall when executableAvailable is true (only privileges are unavailable) or for irrelevant distro/runtime/service adapters. The MCP server never installs or configures utilities; use the consent-gated system-setup skill outside MCP (per-command approval) or perform setup manually.",
+    }
 
 
 def normalize_flag(value: Any) -> str | None:
