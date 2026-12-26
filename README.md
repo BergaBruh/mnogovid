@@ -61,8 +61,7 @@ hard evidence), per-run `evidenceFenceNonce` quarantine fences, explicit `cuts`
 for truncated/withheld output, and deduplicated per-session HMAC
 `secretMetadata` without exposing raw secrets. Network-consented advisory
 lookups enrich CVEs with CISA KEV, FIRST EPSS, ENISA EUVD, and (for hosts)
-distro-scoped backport checks. See
-[`docs/findings-schema.md`](docs/findings-schema.md) for artifact contracts.
+distro-scoped backport checks.
 
 | Component | Responsibility | Explicitly does not do |
 | --- | --- | --- |

@@ -404,7 +404,6 @@ active firewalls, out-of-model vs. false positive), and surface disagreements in
 passwords, Stripe/Anthropic/SendGrid/npm/PyPI/Azure/Slack/Discord/Google/AWS/GitHub/GitLab
 tokens, Bearer/Cookie/Set-Cookie headers remain scrubbed. Coverage is reported
 per scan group; partial passes never prove a clean host.
-See [findings schema](../../docs/findings-schema.md) for contracts and attribution.
 
 The AI and independent-review modes create bounded payloads only after their
 own separate approvals. Strict-redacted mode is the default; `trustedAi` can

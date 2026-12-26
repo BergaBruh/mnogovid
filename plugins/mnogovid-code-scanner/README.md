@@ -200,7 +200,6 @@ Reports state adapter coverage and partial-pass gaps. `sourceRef` captures Git
 commit and dirty state; missing metadata is null. A warning flags unignored
 `.mnogovid/` output. Generated/minified directories and files are excluded from
 discovery; lockfiles remain available for SCA.
-See [findings schema](../../docs/findings-schema.md) for contracts and attribution.
 
 Every scan writes a new report bundle to:
 
