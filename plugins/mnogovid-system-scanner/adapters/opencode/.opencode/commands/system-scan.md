@@ -162,7 +162,13 @@ Use bootstrap's doctor result and then call `system_plan`; start exactly one
 lifecycle; preview every adapter; and execute only an identical, recorded
 preview with that lifecycle `runId`. After a client retry, reuse the active
 lifecycle and ignore duplicate preview/result records (the server answers
-`duplicate: true`). When `system_run` returns a `jobId`, use
+`duplicate: true`). Never use `~/.local/share/mnogovid-system-scanner` (the
+runner deployment directory) as `reportDirectory`. If `system_start_run`
+reports an unfinished lifecycle conflict, do not brute-force or loop over
+`mode`, `scopeGroups`, or `consent` combinations: call `system_list_runs` (or
+read the conflicting run metadata in the error) and ask the user whether to
+resume that exact `runId`, call `system_abort_run` (`approveAbort=true`) to
+close it, or use a different private `reportDirectory`. When `system_run` returns a `jobId`, use
 `system_record_job` to poll and record the normalized result directly; use
 `system_poll_job` only for status checks. Never construct scanner-result JSON
 from raw logs yourself.

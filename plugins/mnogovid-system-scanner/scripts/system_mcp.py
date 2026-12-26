@@ -583,10 +583,12 @@ TOOLS = [
 
 TOOLS.append({'name': 'system_prior_runs', 'description': 'Read the latest verdict per finding fingerprint from earlier findings.json files under the report directory. Read-only; never executes scanners. A rejected verdict suppresses only an identical fingerprint.', 'inputSchema': {'type': 'object', 'properties': {'reportDirectory': {'type': 'string'}, 'fingerprints': {'type': 'array', 'items': {'type': 'string'}}}, 'required': ['reportDirectory'], 'additionalProperties': False}})
 TOOLS.append({'name': 'system_read_run', 'description': 'Read saved scanner results and diagnostics by lifecycle ID, without shell commands or transcript parsing. Does not execute scanners.', 'inputSchema': {'type': 'object', 'properties': {'reportDirectory': {'type': 'string'}, 'runId': {'type': 'string'}, 'scannerOffset': {'type': 'integer', 'minimum': 0}}, 'required': ['reportDirectory', 'runId'], 'additionalProperties': False}})
+TOOLS.append({'name': 'system_list_runs', 'description': 'List finalized, aborted, and unfinished lifecycles in the report directory (metadata only: runId, status, mode, scopeGroups, consent, timestamps, counts). Strictly read-only; never executes scanners.', 'inputSchema': {'type': 'object', 'properties': {'reportDirectory': {'type': 'string'}}, 'required': ['reportDirectory'], 'additionalProperties': False}})
+TOOLS.append({'name': 'system_abort_run', 'description': 'Mark an unfinished lifecycle as aborted so a new run can start in the same report directory. Requires explicit user approval (approveAbort=true). Never kills processes or deletes reports.', 'inputSchema': {'type': 'object', 'properties': {'reportDirectory': {'type': 'string'}, 'runId': {'type': 'string'}, 'approveAbort': {'type': 'boolean'}, 'reason': {'type': 'string'}}, 'required': ['reportDirectory', 'runId', 'approveAbort'], 'additionalProperties': False}})
 TOOLS.append({'name': 'system_drift_diff', 'description': 'Compare host posture and normalized findings between the current run or latest report and a prior findings.json baseline. Strictly read-only; never executes scanners.', 'inputSchema': {'type': 'object', 'properties': {'reportDirectory': {'type': 'string'}, 'runId': {'type': 'string'}, 'baselineReportId': {'type': 'string'}}, 'required': ['reportDirectory'], 'additionalProperties': False}})
 for tool in TOOLS:
     if tool['name'] == 'system_remote_call':
-        tool['inputSchema']['properties']['operation']['enum'].extend(['system_read_run', 'system_prior_runs', 'system_drift_diff'])
+        tool['inputSchema']['properties']['operation']['enum'].extend(['system_read_run', 'system_prior_runs', 'system_list_runs', 'system_abort_run', 'system_drift_diff'])
     if tool['name'] == 'system_ai_triage_payload':
         tool['inputSchema']['properties'].update({'reportDirectory': {'type': 'string'}, 'runId': {'type': 'string'}})
         tool['inputSchema'].pop('required', None)
@@ -3889,11 +3891,12 @@ def existing_lifecycle(root: Path, mode: str, consent: dict[str, bool], scope_gr
             run = json.loads(read_regular_file(state, MAX_REPORT))
         except (OSError, ValueError, json.JSONDecodeError):
             continue
-        if run.get('finalizedReport'):
+        if run.get('finalizedReport') or run.get('abortedAt'):
             continue
         if run.get("reportDirectory") != str(root):
             continue
-        if run.get("mode") == mode and run.get("scopeGroups", list(SCAN_GROUPS)) == scope_groups:
+        existing_scope = run.get("scopeGroups", list(SCAN_GROUPS))
+        if run.get("mode") == mode and set(existing_scope) == set(scope_groups):
             previous_consent = normalize_consent(run.get("consent", {}))
             if all(not was_granted or consent.get(key, False) for key, was_granted in previous_consent.items()):
                 if previous_consent != consent:
@@ -3901,8 +3904,121 @@ def existing_lifecycle(root: Path, mode: str, consent: dict[str, bool], scope_gr
                     save_run(root, child.name, run)
                 RUNS[child.name] = run
                 return child.name, run
-        raise ValueError("an unfinished lifecycle already exists for this report directory; resume it or use a new report directory")
+        existing_consent = normalize_consent(run.get("consent", {}))
+        summary = {
+            "runId": child.name,
+            "mode": run.get("mode"),
+            "scopeGroups": existing_scope,
+            "grantedConsent": sorted(key for key, granted in existing_consent.items() if granted),
+            "startedAt": run.get("startedAt"),
+            "scannerCount": len(run.get("scannerResults", [])),
+        }
+        raise ValueError(
+            "an unfinished lifecycle already exists for this report directory "
+            f"({json.dumps(summary, ensure_ascii=False, sort_keys=True)}); "
+            "resume with those parameters, call system_abort_run with approveAbort=true after explicit user approval, "
+            "or use a different private reportDirectory (never ~/.local/share/mnogovid-system-scanner)"
+        )
     return None
+
+
+def list_runs(root: Path) -> dict[str, Any]:
+    """List finalized, aborted, and unfinished lifecycles in a report directory without executing scanners."""
+    scanner_root = root / ".mnogovid" / "system-scanner"
+    if not scanner_root.is_dir() or scanner_root.is_symlink():
+        return {"reportDirectory": str(root), "runs": [], "unfinishedCount": 0}
+    entries: list[dict[str, Any]] = []
+    for child in sorted(scanner_root.iterdir(), key=lambda item: item.name, reverse=True):
+        if not child.name.isdigit() or child.is_symlink() or not child.is_dir():
+            continue
+        state = child / "run-state.json"
+        report_md = child / "result.md"
+        has_report = report_md.is_file() and not report_md.is_symlink()
+        if state.is_file() and not state.is_symlink():
+            try:
+                run = json.loads(read_regular_file(state, MAX_REPORT))
+            except (OSError, ValueError, json.JSONDecodeError):
+                entries.append({"runId": child.name, "status": "corrupt", "hasState": True, "hasReport": has_report})
+                continue
+            if run.get("reportDirectory") != str(root):
+                continue
+            if run.get("finalizedReport"):
+                status = "finalized"
+            elif run.get("abortedAt"):
+                status = "aborted"
+            else:
+                status = "unfinished"
+            entry: dict[str, Any] = {
+                "runId": child.name,
+                "status": status,
+                "mode": run.get("mode"),
+                "flag": run.get("flag"),
+                "scopeGroups": run.get("scopeGroups", list(SCAN_GROUPS)),
+                "consent": normalize_consent(run.get("consent", {})),
+                "startedAt": run.get("startedAt"),
+                "scannerCount": len(run.get("scannerResults", [])),
+                "hasState": True,
+                "hasReport": has_report,
+            }
+            if run.get("abortedAt"):
+                entry["abortedAt"] = run.get("abortedAt")
+                entry["abortReason"] = run.get("abortReason", "")
+            entries.append(entry)
+        elif has_report:
+            entries.append({"runId": child.name, "status": "finalized", "hasState": False, "hasReport": True})
+    return {
+        "reportDirectory": str(root),
+        "runs": entries,
+        "unfinishedCount": sum(1 for item in entries if item["status"] == "unfinished"),
+    }
+
+
+def abort_lifecycle(root: Path, run_id: Any, approve_abort: Any, reason: Any = None) -> dict[str, Any]:
+    """Mark an unfinished lifecycle as aborted after explicit approval without killing processes or deleting reports."""
+    if approve_abort is not True:
+        raise ValueError("explicit user approval (approveAbort=true) is required to abort an unfinished lifecycle")
+    if not isinstance(run_id, str) or not run_id.isdigit():
+        raise ValueError("runId must be a Unix timestamp")
+    lock = acquire_lifecycle_lock(root)
+    try:
+        run = started_run(root, run_id)
+        if run.get("finalizedReport"):
+            raise ValueError("cannot abort a finalized lifecycle")
+        if run.get("abortedAt"):
+            return {
+                "runId": run_id,
+                "status": "aborted",
+                "duplicate": True,
+                "abortedAt": run["abortedAt"],
+                "abortReason": run.get("abortReason", ""),
+                "processKilled": False,
+                "reportWritten": False,
+            }
+        pending_jobs = 0
+        for item in run.get("executions", {}).values():
+            if not isinstance(item, dict) or not isinstance(item.get("jobId"), str):
+                continue
+            try:
+                if poll_job(root, item["jobId"]).get("resultStatus") == "running":
+                    pending_jobs += 1
+            except (OSError, ValueError):
+                continue
+        clean_reason = reason.strip() if isinstance(reason, str) and reason.strip() else "aborted by operator"
+        run["abortedAt"] = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+        run["abortReason"] = bounded_text(clean_reason, 300)
+        RUNS[run_id] = run
+        save_run(root, run_id, run)
+        return {
+            "runId": run_id,
+            "status": "aborted",
+            "abortedAt": run["abortedAt"],
+            "abortReason": run["abortReason"],
+            "pendingJobsCount": pending_jobs,
+            "processKilled": False,
+            "reportWritten": False,
+        }
+    finally:
+        lock.unlink(missing_ok=True)
 
 
 def duplicate_record(records: list[dict[str, Any]], kind: str, normalized: dict[str, Any]) -> bool:
@@ -5091,7 +5207,7 @@ def mirror_remote_report(response: dict[str, Any], local_report_directory: Any) 
 
 
 def remote_call(alias: str, operation: str, arguments: dict[str, Any], local_report_directory: Any = None, identity_file: str | None = None) -> dict[str, Any]:
-    if operation not in {"system_read_run", "system_prior_runs", "system_drift_diff", "system_bootstrap", "system_doctor", "system_plan", "system_virtual_run", "system_run", "system_poll_job", "system_record_job", "system_ingest", "system_start_run", "system_record_run", "system_finalize_run", "system_ai_triage_payload", "system_advisory_lookup"}:
+    if operation not in {"system_read_run", "system_prior_runs", "system_list_runs", "system_abort_run", "system_drift_diff", "system_bootstrap", "system_doctor", "system_plan", "system_virtual_run", "system_run", "system_poll_job", "system_record_job", "system_ingest", "system_start_run", "system_record_run", "system_finalize_run", "system_ai_triage_payload", "system_advisory_lookup"}:
         raise ValueError("remote operation is not allowlisted")
     if not isinstance(arguments, dict):
         raise ValueError("remote operation arguments must be an object")
@@ -5160,6 +5276,12 @@ def dispatch(name: str, args: dict[str, Any]) -> dict[str, Any]:
                 wanted = set(fingerprints)
                 prior = {key: value for key, value in prior.items() if key in wanted}
             return content({'priorCount': len(prior), 'prior': dict(list(prior.items())[:500]), 'rule': 'A prior rejected verdict suppresses only the identical fingerprint; needs_validation and confirmed never suppress current work.'})
+        if name == 'system_list_runs':
+            root = report_directory(args.get('reportDirectory'))
+            return content(list_runs(root))
+        if name == 'system_abort_run':
+            root = report_directory(args.get('reportDirectory'))
+            return content(abort_lifecycle(root, args.get('runId'), args.get('approveAbort'), args.get('reason')))
         if name == 'system_read_run':
             root = report_directory(args.get('reportDirectory'))
             run = started_run(root, args.get('runId'))
@@ -5381,6 +5503,8 @@ def dispatch(name: str, args: dict[str, Any]) -> dict[str, Any]:
             return content({"runId": run_id, "recorded": kind})
         if name == "system_finalize_run":
             root = report_directory(args.get("reportDirectory")); run_id = args.get("runId"); run = started_run(root, run_id)
+            if run.get('abortedAt'):
+                raise ValueError("cannot finalize an aborted lifecycle; start a new run")
             if run.get('finalizedReport'):
                 report_path = Path(run['finalizedReport'])
                 findings_path = report_path.parent / 'findings.json'

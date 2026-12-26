@@ -956,6 +956,8 @@ class SystemMcpTests(unittest.TestCase):
         remote_tool = next(t for t in system_mcp.TOOLS if t["name"] == "system_remote_call")
         self.assertIn("system_prior_runs", remote_tool["inputSchema"]["properties"]["operation"]["enum"])
         self.assertIn("system_drift_diff", remote_tool["inputSchema"]["properties"]["operation"]["enum"])
+        self.assertIn("system_list_runs", remote_tool["inputSchema"]["properties"]["operation"]["enum"])
+        self.assertIn("system_abort_run", remote_tool["inputSchema"]["properties"]["operation"]["enum"])
 
     def test_remote_runner_release_is_2_6_0(self) -> None:
         self.assertEqual(system_mcp.REMOTE_RUNNER_RELEASE, "2.7.0")
@@ -1914,6 +1916,116 @@ class SystemMcpTests(unittest.TestCase):
         self.assertEqual(len(calls_403), 1)
         self.assertTrue(any("HTTP 403" in e for e in errs_403))
         system_mcp._EXPLOIT_INTEL_CACHE.clear()
+
+    def test_unfinished_lifecycle_recovery_list_and_abort(self) -> None:
+        started = payload(system_mcp.call("system_start_run", {
+            "reportDirectory": self.root,
+            "mode": "scan-agent",
+            "scopeGroups": ["host", "network"],
+            "consent": {"rootPrivileges": True, "aiTriage": True, "agentReview": True},
+        }))
+        rid = started["runId"]
+
+        # Reordered scopeGroups resumes cleanly instead of raising a false conflict
+        resumed = payload(system_mcp.call("system_start_run", {
+            "reportDirectory": self.root,
+            "mode": "scan-agent",
+            "scopeGroups": ["network", "host"],
+            "consent": {"rootPrivileges": True, "aiTriage": True, "agentReview": True},
+        }))
+        self.assertEqual(resumed["runId"], rid)
+        self.assertTrue(resumed["resumed"])
+
+        # Conflict error exposes actionable run metadata
+        conflict = system_mcp.call("system_start_run", {
+            "reportDirectory": self.root,
+            "mode": "scan",
+            "scopeGroups": ["host"],
+            "consent": {},
+        })
+        self.assertTrue(conflict["isError"])
+        err_text = json.loads(conflict["content"][0]["text"])["error"]
+        self.assertIn(rid, err_text)
+        self.assertIn('"mode": "scan-agent"', err_text)
+        self.assertIn('"scopeGroups": ["host", "network"]', err_text)
+        self.assertIn('"grantedConsent": ["agentReview", "aiTriage", "rootPrivileges"]', err_text)
+
+        # Finalized report-only directory (no run-state.json) appears cleanly in system_list_runs
+        mirror_only = Path(self.root) / ".mnogovid" / "system-scanner" / "1700000000000000001"
+        mirror_only.mkdir(parents=True, exist_ok=True)
+        (mirror_only / "result.md").write_text("# Old report\n", encoding="utf-8")
+
+        listed = payload(system_mcp.call("system_list_runs", {"reportDirectory": self.root}))
+        self.assertEqual(listed["unfinishedCount"], 1)
+        by_id = {item["runId"]: item for item in listed["runs"]}
+        self.assertEqual(by_id[rid]["status"], "unfinished")
+        self.assertEqual(by_id["1700000000000000001"]["status"], "finalized")
+        self.assertFalse(by_id["1700000000000000001"]["hasState"])
+        self.assertTrue(by_id["1700000000000000001"]["hasReport"])
+
+        # system_abort_run requires explicit approval
+        denied = system_mcp.call("system_abort_run", {"reportDirectory": self.root, "runId": rid, "approveAbort": False})
+        self.assertTrue(denied["isError"])
+
+        # Approved abort marks run aborted, is idempotent, blocks finalize, and unblocks new run
+        aborted = payload(system_mcp.call("system_abort_run", {
+            "reportDirectory": self.root,
+            "runId": rid,
+            "approveAbort": True,
+            "reason": "stale run cleared by user",
+        }))
+        self.assertEqual(aborted["status"], "aborted")
+        self.assertFalse(aborted["processKilled"])
+        aborted_dup = payload(system_mcp.call("system_abort_run", {
+            "reportDirectory": self.root,
+            "runId": rid,
+            "approveAbort": True,
+        }))
+        self.assertTrue(aborted_dup["duplicate"])
+
+        fin_err = system_mcp.call("system_finalize_run", {"reportDirectory": self.root, "runId": rid})
+        self.assertTrue(fin_err["isError"])
+        self.assertIn("aborted", fin_err["content"][0]["text"])
+
+        fresh = payload(system_mcp.call("system_start_run", {
+            "reportDirectory": self.root,
+            "mode": "scan",
+            "scopeGroups": ["host"],
+            "consent": {},
+        }))
+        self.assertNotEqual(fresh["runId"], rid)
+        self.assertFalse(fresh.get("resumed", False))
+
+        # Finalizing fresh run prevents aborting it later
+        payload(system_mcp.call("system_finalize_run", {"reportDirectory": self.root, "runId": fresh["runId"]}))
+        abort_fin = system_mcp.call("system_abort_run", {"reportDirectory": self.root, "runId": fresh["runId"], "approveAbort": True})
+        self.assertTrue(abort_fin["isError"])
+        self.assertIn("finalized", abort_fin["content"][0]["text"])
+
+        after = payload(system_mcp.call("system_list_runs", {"reportDirectory": self.root}))
+        self.assertEqual(after["unfinishedCount"], 0)
+        after_by_id = {item["runId"]: item for item in after["runs"]}
+        self.assertEqual(after_by_id[rid]["status"], "aborted")
+        self.assertEqual(after_by_id[fresh["runId"]]["status"], "finalized")
+
+    def test_remote_call_allows_list_and_abort_runs(self) -> None:
+        with patch.object(system_mcp, "remote_probe", return_value={"sshAlias": "host", "pythonPath": "/usr/bin/python3", "runnerExists": True, "version": system_mcp.REMOTE_RUNNER_RELEASE}), \
+             patch.object(system_mcp, "ssh_run") as ssh_run:
+            ssh_run.return_value = MagicMock(returncode=0, stdout=json.dumps({"result": {"content": [{"type": "text", "text": json.dumps({"runs": []})}]}}), stderr="")
+            res_list = system_mcp.remote_call("host", "system_list_runs", {"reportDirectory": "/home/audit"})
+            self.assertFalse(res_list.get("isError", False))
+            res_abort = system_mcp.remote_call("host", "system_abort_run", {"reportDirectory": "/home/audit", "runId": "123", "approveAbort": True})
+            self.assertFalse(res_abort.get("isError", False))
+            self.assertEqual(ssh_run.call_count, 2)
+
+    def test_system_scan_command_forbids_start_run_bruteforce(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        for rel in ("commands/system-scan.md", "adapters/opencode/.opencode/commands/system-scan.md"):
+            text = (root / rel).read_text(encoding="utf-8")
+            self.assertIn("system_list_runs", text)
+            self.assertIn("system_abort_run", text)
+            self.assertIn("do not brute-force", text)
+            self.assertIn("~/.local/share/mnogovid-system-scanner", text)
 
 
 if __name__ == "__main__":
