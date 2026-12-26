@@ -3,7 +3,8 @@
     "code": {
       "command": "python3",
       "args": [
-        "${PLUGIN_ROOT}/scripts/security_mcp.py"
+        "-c",
+        "import os, runpy; root = os.environ.get('PLUGIN_ROOT') or os.getcwd(); runpy.run_path(os.path.join(root, 'scripts', 'security_mcp.py'), run_name='__main__')"
       ],
       "timeoutSeconds": 600
     }

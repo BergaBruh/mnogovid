@@ -812,10 +812,20 @@ class SecurityMcpBootstrapTests(unittest.TestCase):
             mcp_cfg = json.loads((target_root / "mcp_config.json").read_text(encoding="utf-8"))
             server = mcp_cfg["mcpServers"][server_key]
             self.assertGreaterEqual(server.get("timeoutSeconds", 0), 600)
-            argv = [server["command"], *[arg.replace("${PLUGIN_ROOT}", str(target_root)) for arg in server["args"]]]
+            argv = [server["command"], *server["args"]]
+            self.assertNotIn("${PLUGIN_ROOT}", json.dumps(server))
             request = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
-            completed = subprocess.run(argv, input=json.dumps(request) + "\n", text=True, capture_output=True, timeout=5, check=False)
+            completed = subprocess.run(argv, cwd=target_root, env={k: v for k, v in security_mcp.os.environ.items() if k != "PLUGIN_ROOT"}, input=json.dumps(request) + "\n", text=True, capture_output=True, timeout=5, check=False)
             self.assertEqual(completed.returncode, 0, completed.stderr)
+            init_req = "\n".join([
+                json.dumps({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "agy", "version": "1.0"}}}),
+                json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+                json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}),
+            ]) + "\n"
+            env_with_root = dict(security_mcp.os.environ, PLUGIN_ROOT=str(target_root))
+            init_run = subprocess.run(argv, cwd="/tmp", env=env_with_root, input=init_req, text=True, capture_output=True, timeout=5, check=False)
+            self.assertEqual(init_run.returncode, 0, init_run.stderr)
+            self.assertEqual(len(init_run.stdout.splitlines()), 2)
             tools = json.loads(completed.stdout)["result"]["tools"]
             hooks = json.loads((target_root / "hooks.json").read_text(encoding="utf-8"))
             pre_tool_entry = next(iter(hooks.values()))["PreToolUse"][0]

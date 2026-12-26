@@ -2416,14 +2416,19 @@ def call(name:str,args:dict[str,Any])->dict[str,Any]:
 
 def main()->int:
     for line in sys.stdin:
+        if not line.strip(): continue
+        rid=None
         try:
             req=json.loads(line); method=req.get("method"); rid=req.get("id")
             if method=="initialize": out={"protocolVersion":"2025-03-26","capabilities":{"tools":{}},"serverInfo":{"name":"mnogovid-code-scanner","version":"0.1.0"}}
+            elif method=="ping": out={}
             elif method=="tools/list": out={"tools":TOOLS}
             elif method=="tools/call": out=call(req.get("params",{}).get("name",""),req.get("params",{}).get("arguments",{}))
             elif rid is None: continue
-            else: raise ValueError(f"method not found: {method}")
+            else:
+                print(json.dumps({"jsonrpc":"2.0","id":rid,"error":{"code":-32601,"message":f"method not found: {method}"}},ensure_ascii=False),flush=True)
+                continue
             print(json.dumps({"jsonrpc":"2.0","id":rid,"result":out},ensure_ascii=False),flush=True)
-        except Exception as exc: print(json.dumps({"jsonrpc":"2.0","id":None,"error":{"code":-32603,"message":str(exc)}}),flush=True)
+        except Exception as exc: print(json.dumps({"jsonrpc":"2.0","id":rid,"error":{"code":-32603,"message":str(exc)}}),flush=True)
     return 0
 if __name__=="__main__": raise SystemExit(main())

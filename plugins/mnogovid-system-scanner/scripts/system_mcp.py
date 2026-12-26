@@ -5317,16 +5317,22 @@ def dispatch(name: str, args: dict[str, Any]) -> dict[str, Any]:
 
 def main() -> int:
     for line in sys.stdin:
+        if not line.strip():
+            continue
+        request_id = None
         try:
             request = json.loads(line); method, request_id = request.get("method"), request.get("id")
             if method == "initialize": result = {"protocolVersion": "2025-03-26", "capabilities": {"tools": {}}, "serverInfo": {"name": "mnogovid-system-scanner", "version": "0.1.0"}}
+            elif method == "ping": result = {}
             elif method == "tools/list": result = {"tools": TOOLS}
             elif method == "tools/call": result = call(request.get("params", {}).get("name", ""), request.get("params", {}).get("arguments", {}))
             elif request_id is None: continue
-            else: raise ValueError(f"method not found: {method}")
+            else:
+                print(json.dumps({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32601, "message": f"method not found: {method}"}}, ensure_ascii=False), flush=True)
+                continue
             print(json.dumps({"jsonrpc": "2.0", "id": request_id, "result": result}, ensure_ascii=False), flush=True)
         except Exception as exc:
-            print(json.dumps({"jsonrpc": "2.0", "id": None, "error": {"code": -32603, "message": str(exc)}}), flush=True)
+            print(json.dumps({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32603, "message": str(exc)}}), flush=True)
     return 0
 
 
