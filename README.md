@@ -137,8 +137,30 @@ claude plugin marketplace add https://github.com/BergaBruh/mnogovid
 
 ### OpenCode
 
-Register either published package as a local MCP server; `npx` downloads it and
-starts the bundled Python bridge automatically:
+Install directly from a local clone as a native OpenCode v2 plugin by adding the
+repository root to `plugins` in `opencode.jsonc` (no `npm install` needed):
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    "/path/to/mnogovid"
+  ]
+}
+```
+
+The plugin registers both Python MCP servers via `ctx.mcp.transform`
+(`protocol: "legacy"`, `timeout.execution` set to 600s for code-scanner and
+1800s for system-scanner), plus all bundled OpenCode subagents, slash commands
+(`/security-scan`, `/system-scan`, `/system-drift`, `/system-hardening`,
+`/system-verify-fix`), and skills. Existing user overrides in config or
+`.opencode/` take precedence. See
+[`plugins/mnogovid-opencode-bridge/README.md`](plugins/mnogovid-opencode-bridge/README.md)
+for options.
+
+Or, without cloning the repository, register either published package as a
+local MCP server; `npx` downloads it and starts the bundled Python bridge
+automatically:
 
 ```json
 {
@@ -156,13 +178,13 @@ starts the bundled Python bridge automatically:
 }
 ```
 
-No absolute paths or copied `.opencode` assets are needed.
 The user still needs `python3` and any desired scanner executables installed
-locally; the packages never install system software.
+locally; the plugin and packages never install system software.
 
 ## Repository layout
 
 ```text
+package.json                            OpenCode v2 root plugin manifest (exports server entry)
 .antigravity-plugin/plugin.json         Antigravity root plugin bundle (both scanners)
 mcp_config.json                         Antigravity MCP server configuration (code + system)
 hooks.json                              Antigravity PreToolUse hook for Mnogovid MCP calls
@@ -172,6 +194,7 @@ agents/                                 Antigravity subagent definitions
 .claude-plugin/marketplace.json         Claude Code marketplace catalog
 plugins/mnogovid-code-scanner/          Installable plugin (Antigravity, Codex, Claude Code, OpenCode)
 plugins/mnogovid-code-scanner/adapters/ Host-specific agent definitions
+plugins/mnogovid-opencode-bridge/       OpenCode v2 native plugin (MCP, agents, commands, skills)
 plugins/mnogovid-system-scanner/        Installable Linux host-scanning plugin
 ```
 

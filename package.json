@@ -1,0 +1,38 @@
+{
+  "name": "mnogovid",
+  "version": "2.6.0",
+  "description": "OpenCode v2 plugin for Mnogovid consent-gated code and Linux host security scanners.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./plugins/mnogovid-opencode-bridge/index.ts",
+    "./server": "./plugins/mnogovid-opencode-bridge/index.ts"
+  },
+  "files": [
+    "plugins/mnogovid-opencode-bridge",
+    "plugins/mnogovid-code-scanner/scripts/*.py",
+    "plugins/mnogovid-code-scanner/adapters/opencode",
+    "plugins/mnogovid-code-scanner/skills",
+    "plugins/mnogovid-system-scanner/scripts/*.py",
+    "plugins/mnogovid-system-scanner/adapters/opencode",
+    "plugins/mnogovid-system-scanner/skills",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "security",
+    "sast",
+    "scanner",
+    "linux"
+  ],
+  "scripts": {
+    "test:opencode-plugin": "bun test plugins/mnogovid-opencode-bridge/index.test.ts"
+  },
+  "homepage": "https://github.com/BergaBruh/mnogovid",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BergaBruh/mnogovid.git"
+  }
+}

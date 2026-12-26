@@ -1,122 +1,170 @@
-import { isAbsolute, join, resolve } from "node:path"
-import { homedir } from "node:os"
+import { loadMnogovidAssets, resolvePluginsRoot, type PermissionRule } from "./loader.ts"
 
-const pluginsRoot = process.env.MNOGOVID_PLUGINS_DIR ?? join(homedir(), "Documents/mnogovid/plugins")
+type Registration = {
+  dispose?: () => Promise<void> | void
+}
 
-const servers = [
-  { name: "mnogovid-code-scanner", script: join(pluginsRoot, "mnogovid-code-scanner/scripts/security_mcp.py") },
-  { name: "mnogovid-system-scanner", script: join(pluginsRoot, "mnogovid-system-scanner/scripts/system_mcp.py") },
-]
+type PluginOptions = {
+  pluginsDir?: string
+  python?: string
+  codeScanner?: boolean
+  systemScanner?: boolean
+  agents?: boolean
+  commands?: boolean
+  skills?: boolean
+  codemode?: boolean
+}
 
-type McpTool = { name: string; description?: string; inputSchema: Record<string, unknown> }
-
-class McpStdioClient {
-  private proc: Bun.Subprocess<"pipe", "pipe", "pipe">
-  private nextId = 1
-  private pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>()
-
-  constructor(script: string) {
-    this.proc = Bun.spawn(["python3", script], { stdin: "pipe", stdout: "pipe", stderr: "pipe" })
-    this.readLoop()
-    this.drain(this.proc.stderr)
+type PluginContext = {
+  options?: PluginOptions
+  mcp: {
+    transform(callback: (editor: {
+      get(name: string): unknown
+      set(name: string, config: Record<string, unknown>): void
+    }) => void): Promise<Registration>
   }
-
-  kill() {
-    this.proc.kill()
+  agent: {
+    transform(callback: (editor: {
+      get(id: string): unknown
+      update(id: string, update: (agent: Record<string, unknown>) => void): void
+    }) => void): Promise<Registration>
   }
-
-  private async readLoop() {
-    const decoder = new TextDecoder()
-    let buffer = ""
-    for await (const chunk of this.proc.stdout) {
-      buffer += decoder.decode(chunk, { stream: true })
-      let newline = buffer.indexOf("\n")
-      while (newline !== -1) {
-        const line = buffer.slice(0, newline).trim()
-        buffer = buffer.slice(newline + 1)
-        if (line) this.dispatch(line)
-        newline = buffer.indexOf("\n")
-      }
-    }
-    for (const pending of this.pending.values()) pending.reject(new Error("MCP server exited"))
-    this.pending.clear()
+  command: {
+    transform(callback: (editor: {
+      add(definition: {
+        name: string
+        description?: string
+        execute(input: {
+          sessionID: string
+          prompt: Record<string, unknown> & { text?: string }
+          delivery: "steer" | "queue"
+        }): Promise<void>
+      }): void
+    }) => void): Promise<Registration>
   }
-
-  private dispatch(line: string) {
-    const message = JSON.parse(line)
-    const pending = this.pending.get(message.id)
-    if (!pending) return
-    this.pending.delete(message.id)
-    if (message.error) pending.reject(new Error(message.error.message))
-    else pending.resolve(message.result)
+  skill: {
+    transform(callback: (editor: {
+      get(id: string): unknown
+      add(skill: {
+        id: string
+        name: string
+        description?: string
+        path: string
+        content: string
+      }): void
+    }) => void): Promise<Registration>
   }
-
-  private async drain(stream: ReadableStream<Uint8Array>) {
-    for await (const _ of stream) {}
-  }
-
-  private send(message: Record<string, unknown>) {
-    this.proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n")
-    this.proc.stdin.flush()
-  }
-
-  request(method: string, params?: unknown): Promise<any> {
-    const id = this.nextId++
-    return new Promise((resolvePromise, reject) => {
-      this.pending.set(id, { resolve: resolvePromise, reject })
-      this.send({ id, method, params })
-    })
-  }
-
-  async start(): Promise<McpTool[]> {
-    await this.request("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "opencode-mnogovid", version: "0.1.0" } })
-    this.send({ method: "notifications/initialized" })
-    const { tools } = await this.request("tools/list")
-    return tools
-  }
-
-  call(name: string, args: Record<string, unknown>) {
-    return this.request("tools/call", { name, arguments: args })
+  session: {
+    prompt(input: Record<string, unknown>): Promise<unknown>
   }
 }
 
 export default {
   id: "mnogovid",
-  async setup(ctx: {
-    location: { directory: string }
-    tool: { transform(callback: (editor: any) => void): Promise<unknown> }
-  }) {
-    const loaded: { server: (typeof servers)[number]; client: McpStdioClient; tools: McpTool[] }[] = []
-    for (const server of servers) {
-      try {
-        const client = new McpStdioClient(server.script)
-        loaded.push({ server, client, tools: await client.start() })
-      } catch (error) {
-        console.error(`mnogovid: ${server.name} failed to start: ${error}`)
-      }
-    }
+  async setup(ctx: PluginContext) {
+    const options = ctx.options ?? {}
+    const pluginsRoot = resolvePluginsRoot(
+      import.meta.url,
+      options.pluginsDir,
+      process.env.MNOGOVID_PLUGINS_DIR,
+    )
+    const python =
+      typeof options.python === "string" && options.python.trim()
+        ? options.python.trim()
+        : process.env.PYTHON?.trim() || "python3"
 
-    await ctx.tool.transform((editor) => {
-      for (const { server, client, tools } of loaded) {
-        for (const mcpTool of tools) {
-          editor.add({
-            name: `${server.name}_${mcpTool.name}`,
-            description: mcpTool.description ?? mcpTool.name,
-            input: mcpTool.inputSchema,
-            async execute(input: Record<string, unknown>) {
-              const args = { ...input }
-              if (typeof args.workspace === "string" && !isAbsolute(args.workspace)) {
-                args.workspace = resolve(ctx.location.directory, args.workspace)
-              }
-              const result = await client.call(mcpTool.name, args)
-              const text = (result.content ?? []).map((part: { text?: string }) => part.text ?? "").join("\n")
-              return { content: result.isError ? `error: ${text}` : text }
-            },
-          })
-        }
-      }
+    const assets = loadMnogovidAssets(pluginsRoot, {
+      codeScanner: options.codeScanner,
+      systemScanner: options.systemScanner,
     })
 
-    return () => loaded.forEach(({ client }) => client.kill())
+    if (assets.servers.length === 0) {
+      console.error(`mnogovid: no MCP server scripts found under ${pluginsRoot}`)
+    }
+
+    const registrations: Registration[] = []
+
+    registrations.push(
+      await ctx.mcp.transform((editor) => {
+        for (const server of assets.servers) {
+          if (editor.get(server.name)) continue
+          const config: Record<string, unknown> = {
+            type: "local",
+            command: [python, server.script],
+            protocol: "legacy",
+            timeout: { execution: server.timeoutExecutionMs },
+            disabled: false,
+          }
+          if (typeof options.codemode === "boolean") {
+            config.codemode = options.codemode
+          }
+          editor.set(server.name, config)
+        }
+      }),
+    )
+
+    if (options.agents !== false && assets.agents.length > 0) {
+      registrations.push(
+        await ctx.agent.transform((editor) => {
+          for (const agentAsset of assets.agents) {
+            if (editor.get(agentAsset.id)) continue
+            editor.update(agentAsset.id, (agent) => {
+              agent.name = agentAsset.name
+              if (agentAsset.description) agent.description = agentAsset.description
+              agent.mode = agentAsset.mode
+              agent.system = agentAsset.system
+              const existing = Array.isArray(agent.permissions)
+                ? (agent.permissions as PermissionRule[])
+                : []
+              agent.permissions = [...existing, ...agentAsset.permissions]
+            })
+          }
+        }),
+      )
+    }
+
+    if (options.commands !== false && assets.commands.length > 0) {
+      registrations.push(
+        await ctx.command.transform((editor) => {
+          for (const command of assets.commands) {
+            editor.add({
+              name: command.name,
+              description: command.description,
+              async execute({ sessionID, prompt, delivery }) {
+                const userText = typeof prompt?.text === "string" ? prompt.text.trim() : ""
+                const text = userText ? `${command.template}\n\n${userText}` : command.template
+                await ctx.session.prompt({
+                  ...prompt,
+                  sessionID,
+                  text,
+                  delivery,
+                })
+              },
+            })
+          }
+        }),
+      )
+    }
+
+    if (options.skills !== false && assets.skills.length > 0) {
+      registrations.push(
+        await ctx.skill.transform((editor) => {
+          for (const skill of assets.skills) {
+            if (editor.get(skill.id)) continue
+            editor.add({
+              id: skill.id,
+              name: skill.name,
+              description: skill.description,
+              path: skill.path,
+              content: skill.content,
+            })
+          }
+        }),
+      )
+    }
+
+    return async () => {
+      await Promise.all(registrations.map((reg) => reg?.dispose?.()))
+    }
   },
 }
